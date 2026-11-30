@@ -43,6 +43,8 @@ A free, open-source desktop companion inspired by **KinitoPET**. Kinito lives on
 | **Persistent memory** | Remembers facts about you; edit or clear them in Settings |
 | **Mini-games** | Tic-tac-toe, memory, battleships, snake, tetris, connect four, hangman, minesweeper, RPS, trivia, and more (right-click → **Actions** → **Play Game**) |
 | **Paint** | Retro drawing window; save PNGs and browse them (right-click → **Actions** → **Paint**) |
+| **Sticky notes** | Place little notes on your desktop and manage them in a list (right-click → **Actions** → **Sticky Notes**) |
+| **Mini pets** | Small companion pets (mini Kinito, Jade, Sam) that wander the desktop, follow Kinito, and dance to music |
 
 ---
 
@@ -100,8 +102,8 @@ For a **full beginner walkthrough** (screenshots-level detail), see **[docs/INST
 Top level:
 
 - **Modes** — Sleep / Wake up, Focus / Unfocus, Focus Timer
-- **Settings** — toggles, music folder, Memories, Forget, Credits, and more
-- **Actions** — Reminder, Tell Time, Sing, Fun Fact, Visit Website, Play Music, Play Game, Paint, Hug
+- **Settings** — toggles, volumes, AI model, music folder, pets, appearance, Memories, Forget, Credits, and more
+- **Actions** — Reminder, Tell Time, Known Since, Sing, Poem, Fun Fact, Visit Website, Play Music, Play Game, Paint, Sticky Notes, Hug, Pet
 - **Chat** — free-form conversation with a local Ollama model (see below)
 - **Goodbye** — farewell line, then closes the app
 
@@ -112,9 +114,16 @@ Submenus (same pattern as **Play Game**):
 - **Modes → Sleep / Wake up** — nap mode (sleep animations); label switches while sleeping
 - **Modes → Focus / Unfocus** — quiet mode; label switches while active
 - **Modes → Focus Timer** — set / adjust / end a focus countdown (focus mode only)
-- **Settings → Turn On/Off** — feature toggles (Screen Effects, ambient Reminders, App Awareness, Screen Comments, Paint Recall, Snoring, Window Play, TTS, Emoji picker, Special Days, Mood, …)
-- **Settings → TTS Volume** — adjust speech volume
+- **Settings → Turn on/off** — feature toggles (Screen Effects, ambient Reminders, App Awareness, Screen Comments, Paint Recall, Note Popups, Ad Popups, Pets, Snoring, Window Play, TTS, Emoji picker, Special Days, Mood, …)
+- **Settings → Websites** — open whitelisted sites in Kinito's own window or your default browser
+- **Settings → TTS Volume / SFX Volume** — adjust speech and sound-effect volume
+- **Settings → AI Model** — pick which Ollama model powers the chat
 - **Settings → Music Folder** — choose the folder for the music player playlist
+- **Settings → Saved Websites** — manage saved site shortcuts
+- **Settings → Adjust colors / Text size** — customize bubble colors and font size
+- **Settings → Activities** — tune how often spontaneous activities happen
+- **Settings → Cursor** — pick a normal cursor or Kinito-themed cursors
+- **Settings → Pets** — open the pet manager (see [Mini pets](#mini-pets))
 - **Settings → Reset Mood** — reset Kinito’s mood system (when enabled)
 - **Settings → Menu Buttons** — show/hide individual menu entries
 - **Settings → Memories** — open an editor for saved facts and notes (`memory.json`); edit values, delete rows, then **Save**
@@ -122,13 +131,16 @@ Submenus (same pattern as **Play Game**):
 - **Settings → Credits** — attribution links
 - **Actions → Set Reminder** — type minutes (e.g. `15`); Kinito reminds you with sound + speech
 - **Actions → Tell Time** — speaks the current time
-- **Actions → Sing** — recites a random poem (some include background music)
+- **Actions → Known Since** — Kinito tells you how long you have known each other
+- **Actions → Sing / Poem** — recites a random song or poem (some include background music)
 - **Actions → Fun Fact** — random fact
 - **Actions → Visit Website** — pick a category (Animals, Knowledge, Games, Horror, Surprise Me)
 - **Actions → Play Music** — open Kinito’s music player for the chosen music folder (play/pause, skip, volume, shuffle, repeat)
 - **Actions → Play Game** — mini-games (quick games and board games, including Snake and Tetris)
 - **Actions → Paint** — draw (pencil, eraser, spray, shapes) or view saved PNGs
+- **Actions → Sticky Notes** — create a new sticky note on your desktop or open the notes list
 - **Actions → Hug** — hug pose sprites + hug line
+- **Actions → Pet** — summon a mini pet (see [Mini pets](#mini-pets))
 
 ### Spontaneous speech
 
@@ -141,8 +153,28 @@ While idle, Kinito may:
 - Do a “fancy” show with a top hat sprite
 - Show an **ambient nudge** as a small Windows-style popup (wellness or clingy reminders; random screen position, always fully visible). Toggle under **Settings → Turn On/Off → Reminders**
 - Occasionally comment on the screen (**Screen Comments**; uses Ollama vision when available, otherwise a short fallback line)
+- Summon a mini pet to wander the desktop (see [Mini pets](#mini-pets))
+- Rarely pop up a fake ad image and act surprised (**Ad Popups**; toggle in Settings)
 
 Click the buttons in the speech bubble to respond. Press **Enter** in text boxes to submit.
+
+### Mini pets
+
+Kinito can call small companion pets onto your desktop — mini versions of Kinito, Jade and Sam.
+
+- **Summon one yourself:** right-click Kinito → **Actions → Pet**, or use the summon buttons in **Settings → Pets**
+- **On his own:** Kinito occasionally summons (and later sends home) a pet while idle — toggle under **Settings → Turn on/off → Pets**
+- **What they do:** pets follow Kinito around, wander off and return, rest, hop, chase your cursor for a bit, dance when music plays, play with each other, and sleep when Kinito sleeps
+- **Interacting:** drag a pet around with the left mouse button (with a little *bomp* sound); right-click a pet → **Send away** to send it off-screen
+
+**Settings → Pets** opens the pet manager:
+
+- Enable/disable each pet sprite individually
+- **Max pets** slider — how many can be on screen at once
+- **Have them here right at startup** — pets appear as soon as Kinito starts
+- **Summon** buttons per sprite, **Summon pet** (random), and **Send all home**
+
+All pet preferences are saved in `userMedia/settings.json`.
 
 ### Easter eggs (intentional behavior)
 
@@ -284,6 +316,8 @@ gameAssets/
 ├── Timer.mp3, Woosh.mp3, StartTalking.mp3, ...       # Sounds
 ├── programs/balcon.exe                               # Windows TTS (optional fallback: pyttsx3)
 ├── musicPlayer/                                      # Music player control icons
+├── minis/                                            # Mini pet sprites (miniKinito.png, miniJade.png, ...)
+├── ads/                                              # Images for rare fake ad popups
 ├── secretImages/                                     # Optional images for easter egg
 └── userMedia/                                        # Personal data (gitignored)
     ├── memory.json                                   # Saved facts & notes (auto-created)
