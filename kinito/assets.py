@@ -257,8 +257,11 @@ def list_mini_sprites() -> list[dict]:
     """Discover mini-pet sprites in gameAssets/minis (``mini<Name>.png``).
 
     Files ending in ``Sleep`` (e.g. ``miniJadeSleep.png``) are sleep variants of
-    the sprite with the same stem, not standalone pets.
-    Returns ``[{"id", "name", "path", "sleep_path"}]`` sorted by name.
+    the sprite with the same stem, not standalone pets. Files ending in
+    ``Blink`` (e.g. ``miniJadeBlink.png``) are blink variants used for the
+    occasional eye-blink animation.
+    Returns ``[{"id", "name", "path", "sleep_path", "blink_path"}]`` sorted by
+    name.
     """
     sprites: dict[str, dict] = {}
     for path in list_image_files(minis_directory):
@@ -266,29 +269,33 @@ def list_mini_sprites() -> list[dict]:
         if not stem.startswith("mini") or len(stem) <= len("mini"):
             continue
         key = stem[len("mini") :]
-        if key.lower().endswith("sleep") and len(key) > len("Sleep"):
-            base = key[: -len("Sleep")]
+        for suffix, field in (("sleep", "sleep_path"), ("blink", "blink_path")):
+            if key.lower().endswith(suffix) and len(key) > len(suffix):
+                base = key[: -len(suffix)]
+                entry = sprites.setdefault(
+                    base.lower(),
+                    {
+                        "id": base.lower(),
+                        "name": base.capitalize(),
+                        "path": "",
+                        "sleep_path": "",
+                        "blink_path": "",
+                    },
+                )
+                entry[field] = path
+                break
+        else:
             entry = sprites.setdefault(
-                base.lower(),
+                key.lower(),
                 {
-                    "id": base.lower(),
-                    "name": base.capitalize(),
+                    "id": key.lower(),
+                    "name": key.capitalize(),
                     "path": "",
                     "sleep_path": "",
+                    "blink_path": "",
                 },
             )
-            entry["sleep_path"] = path
-            continue
-        entry = sprites.setdefault(
-            key.lower(),
-            {
-                "id": key.lower(),
-                "name": key.capitalize(),
-                "path": "",
-                "sleep_path": "",
-            },
-        )
-        entry["path"] = path
+            entry["path"] = path
     return sorted(
         (entry for entry in sprites.values() if entry["path"]),
         key=lambda entry: entry["name"],

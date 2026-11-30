@@ -1071,3 +1071,51 @@ def test_spawn_pet_blocked_when_disabled(pets):
 def test_maybe_trigger_pet_blocked_when_disabled(pets):
     pets._pets_enabled = False
     assert pets.maybe_trigger_pet() is False
+
+
+def _fake_pet_with_blink(app):
+    pet = _fake_pet(app)
+    pet.photos["blinkright"] = MagicMock(width=lambda: 60, height=lambda: 50)
+    pet.photos["blinkleft"] = MagicMock(width=lambda: 60, height=lambda: 50)
+    return pet
+
+
+def test_pet_blinks_when_next_blink_due(pets):
+    pet = _fake_pet_with_blink(pets)
+    now = time.monotonic()
+    pet.next_blink_at = now - 0.01
+    pet._blink_step(now)
+    assert pet.blink_until > now
+    pet.label.config.assert_called_once_with(image=pet.photos["blinkright"])
+    # Blink ends -> normal sprite restored
+    pet._blink_step(pet.blink_until + 0.01)
+    assert pet.blink_until == 0.0
+    assert pet.label.config.call_args[1]["image"] is pet.photos["right"]
+
+
+def test_pet_blink_respects_facing(pets):
+    pet = _fake_pet_with_blink(pets)
+    pet.facing_left = True
+    now = time.monotonic()
+    pet.next_blink_at = now - 0.01
+    pet._blink_step(now)
+    pet.label.config.assert_called_once_with(image=pet.photos["blinkleft"])
+
+
+def test_pet_does_not_blink_without_blink_photos(pets):
+    pet = _fake_pet(pets)
+    now = time.monotonic()
+    pet.next_blink_at = now - 0.01
+    pet._blink_step(now)
+    assert pet.blink_until == 0.0
+    pet.label.config.assert_not_called()
+
+
+def test_pet_does_not_blink_while_sleeping(pets):
+    pet = _fake_pet_with_blink(pets)
+    pet.sleeping = True
+    now = time.monotonic()
+    pet.next_blink_at = now - 0.01
+    pet._blink_step(now)
+    assert pet.blink_until == 0.0
+    pet.label.config.assert_not_called()

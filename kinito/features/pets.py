@@ -77,11 +77,37 @@ def _load_pet_photos(sprite: dict, scale: float = 1.0) -> dict:
             photos["sleep"] = ImageTk.PhotoImage(_composite_on_chroma(sleep_img))
         except OSError:
             pass
+    blink_path = sprite.get("blink_path") or ""
+    if blink_path:
+        try:
+            blink_img = Image.open(blink_path).convert("RGBA")
+            if abs(scale - 1.0) > 0.02:
+                blink_img = blink_img.resize(
+                    (
+                        max(1, int(round(blink_img.width * scale))),
+                        max(1, int(round(blink_img.height * scale))),
+                    ),
+                    Image.Resampling.NEAREST,
+                )
+            blink_flipped = blink_img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            if PET_BASE_FACING.get(sprite.get("id", ""), "right") == "left":
+                blink_img, blink_flipped = blink_flipped, blink_img
+            photos["blinkright"] = ImageTk.PhotoImage(
+                _composite_on_chroma(blink_img)
+            )
+            photos["blinkleft"] = ImageTk.PhotoImage(
+                _composite_on_chroma(blink_flipped)
+            )
+        except OSError:
+            pass
     return photos
 
 
 class MiniPet:
     """One small companion window with a wander/follow/sleep state machine."""
+
+    BLINK_SECONDS = 0.16
+    BLINK_INTERVAL_SECONDS = (10, 30)
 
     def __init__(self, app, sprite: dict, photos: dict):
         self.app = app
@@ -97,6 +123,10 @@ class MiniPet:
         self.target: tuple[float, float] | None = None
         self.facing_left = False
         self.sleeping = False
+        self.blink_until = 0.0
+        self.next_blink_at = time.monotonic() + random.uniform(
+            *self.BLINK_INTERVAL_SECONDS
+        )
         self.hop_phase = random.random() * math.tau
         self.dance_phase = 0.0
         self.dance_until = 0.0
@@ -270,6 +300,12 @@ class MiniPet:
         if self.label is None:
             return
         photo = self.photos.get(key)
+        if (
+            key in ("left", "right")
+            and self.blink_until > time.monotonic()
+            and self.photos.get(f"blink{key}") is not None
+        ):
+            photo = self.photos.get(f"blink{key}")
         if photo is None and key == "sleep":
             photo = self.photos.get("left" if self.facing_left else "right")
         if photo is None:
@@ -278,6 +314,30 @@ class MiniPet:
             self.label.config(image=photo)
         except tk.TclError:
             pass
+
+    def _refresh_image(self) -> None:
+        """Re-apply the sprite matching the current facing/sleep state."""
+        key = (
+            "sleep" if self.sleeping else "left" if self.facing_left else "right"
+        )
+        self._set_image(key)
+
+    def _blink_step(self, now: float) -> None:
+        """Randomly swap in the blink sprite for a short moment while awake."""
+        awake = not self.sleeping and self.state != PET_STATE_HOPOUT
+        if self.blink_until > 0.0:
+            if now >= self.blink_until or not awake:
+                self.blink_until = 0.0
+                self._refresh_image()
+            return
+        if not awake or "blinkright" not in self.photos:
+            return
+        if now >= self.next_blink_at:
+            self.next_blink_at = now + random.uniform(
+                *self.BLINK_INTERVAL_SECONDS
+            )
+            self.blink_until = now + self.BLINK_SECONDS
+            self._refresh_image()
 
     def _place(self, draw_x: float, draw_y: float) -> None:
         if self.window is None:
@@ -299,6 +359,8 @@ class MiniPet:
         except tk.TclError:
             self.destroyed = True
             return
+
+        self._blink_step(now)
 
         if self.dragging and self.state != PET_STATE_HOPOUT:
             return
