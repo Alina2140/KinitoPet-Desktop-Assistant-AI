@@ -153,6 +153,43 @@ def test_speak_starts_accompaniment_after_interrupt(speech):
     speech._start_speech_accompaniment.assert_called_once_with("poem.mp3", 0.6)
 
 
+def test_speak_whisper_forwards_accompaniment(speech):
+    speech.speak = MagicMock()
+
+    speech.speak_whisper(
+        "poem line",
+        long_bubble=True,
+        speech_accompaniment_path="music.mp3",
+        speech_accompaniment_volume=0.4,
+    )
+
+    speech.speak.assert_called_once_with(
+        "poem line",
+        pitch=25,
+        slow=False,
+        voice_candidates=speech.VOICE_WHISPER_CANDIDATES,
+        long_bubble=True,
+        speech_accompaniment_path="music.mp3",
+        speech_accompaniment_volume=0.4,
+    )
+
+
+def test_speak_whisper_accepts_accompaniment_kwargs(speech):
+    speech._speech_epoch = 0
+    speech._speech_lock = threading.Lock()
+    speech._run_tts = MagicMock(return_value=True)
+
+    speech.speak_whisper(
+        "poem line",
+        long_bubble=True,
+        speech_accompaniment_path="music.mp3",
+        speech_accompaniment_volume=0.4,
+    )
+    speech._speech_thread.join(timeout=2)
+
+    assert not speech._speech_thread.is_alive()
+
+
 def test_interrupt_speech_stops_speech_accompaniment(speech):
     speech._speech_epoch = 0
     speech._next_speech_epoch = MagicMock(side_effect=lambda: setattr(speech, "_speech_epoch", 1))
