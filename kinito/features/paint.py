@@ -246,7 +246,7 @@ class PaintWindow:
     CANVAS_W = 560
     CANVAS_H = 400
     WINDOW_W = 700
-    WINDOW_H = 500
+    WINDOW_H = 540
     SIDEBAR_W = 110
     COMMENT_FIRST_MS = (45000, 70000)
     COMMENT_REPEAT_MS = (60000, 120000)
@@ -414,19 +414,26 @@ class PaintWindow:
 
         palette = Frame(right, bg=_UI_BG, bd=2, relief=tk.SUNKEN)
         palette.pack(fill=tk.X, pady=(6, 6))
+        # Inner padding keeps the sunken frame border from clipping swatches.
+        palette_inner = Frame(palette, bg=_UI_BG)
+        palette_inner.pack(padx=4, pady=(4, 6), anchor="w")
         for index, color in enumerate(_PALETTE):
             row, col = divmod(index, 14)
-            swatch = Button(
-                palette,
+            # Fixed pixel size keeps every swatch exactly square.
+            swatch = Frame(
+                palette_inner,
                 bg=color,
-                activebackground=color,
-                width=2,
-                height=1,
+                width=30,
+                height=30,
                 relief=tk.RAISED,
-                bd=1,
-                command=lambda c=color: self._set_color(c),
+                bd=2,
+                cursor="hand2",
             )
             swatch.grid(row=row, column=col, padx=1, pady=2)
+            swatch.grid_propagate(False)
+            swatch.bind(
+                "<Button-1>", lambda _e, c=color: self._set_color(c)
+            )
 
         self._set_tool("pencil")
         self._set_tip("circle", 10)
