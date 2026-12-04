@@ -554,6 +554,36 @@ class ProgramsMixin:
             self.speak(dlg.pick_line(dlg.SECRET_IMAGES_NOT_FOUND_LINES))
             self.speak_random_question()
 
+    @staticmethod
+    def _bind_image_click_regions(label, click_regions) -> None:
+        """Wire invisible hotspots (normalized image fractions) onto *label*.
+
+        Regions are (x0, y0, x1, y1, callback) fractions of the displayed image;
+        since they are resolved against the label's own pixels they stay aligned
+        wherever the popup is dragged.
+        """
+
+        def _hit_region(event):
+            width = max(1, label.winfo_width())
+            height = max(1, label.winfo_height())
+            fx, fy = event.x / width, event.y / height
+            for x0, y0, x1, y1, callback in click_regions:
+                if x0 <= fx <= x1 and y0 <= fy <= y1:
+                    return callback
+            return None
+
+        def _on_click(event):
+            callback = _hit_region(event)
+            if callback is not None:
+                callback()
+
+        def _on_motion(event):
+            label.configure(cursor="hand2" if _hit_region(event) else "")
+
+        label.bind("<Button-1>", _on_click)
+        label.bind("<Motion>", _on_motion)
+        label.bind("<Leave>", lambda _event: label.configure(cursor=""))
+
     def show_popup_image(
         self,
         image_path,
@@ -569,6 +599,7 @@ class ProgramsMixin:
         max_height_ratio=0.7,
         min_long_edge=None,
         random_position=False,
+        click_regions=None,
     ):
         """Show *image_path* in a topmost popup sized to the image (or a fixed box).
 
@@ -632,6 +663,9 @@ class ProgramsMixin:
         label = Label(popup, image=tk_img, bd=0, highlightthickness=0, bg="black")
         label.image = tk_img
         label.pack(fill="both", expand=True)
+
+        if click_regions:
+            self._bind_image_click_regions(label, click_regions)
 
         if x is None or y is None:
             if random_position:

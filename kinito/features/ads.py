@@ -1,11 +1,34 @@
 """Rare surprise ad popups from gameAssets/ads/."""
 
+import os
 import random
 import threading
 import time
+import webbrowser
 
 from content.ads_lines import pick_ad_surprise_line
-from kinito.assets import ads_directory, list_image_files
+from kinito.assets import ads_directory, kinito_pet_url, list_image_files
+
+AD_STEAM_URL = "https://store.steampowered.com/app/2075070/KinitoPET/"
+
+# Invisible click regions over the "Download now" / "Click here" artwork,
+# as normalized image fractions (x0, y0, x1, y1), keyed by lowercase filename.
+AD_CLICK_REGIONS: dict[str, tuple[tuple[float, float, float, float], ...]] = {
+    "kinito_ad_(1).webp": ((0.08, 0.10, 0.92, 0.28),),
+    "kinito_add_(2).webp": (
+        (0.04, 0.74, 0.49, 0.99),
+        (0.51, 0.74, 0.98, 0.99),
+    ),
+    "kinitolargead.webp": ((0.15, 0.43, 0.75, 0.68),),
+    "pinkkinitoad.webp": (
+        (0.10, 0.54, 0.45, 0.63),
+        (0.10, 0.88, 0.58, 0.99),
+    ),
+    "pinkkinitoad2.webp": (
+        (0.28, 0.12, 0.72, 0.18),
+        (0.25, 0.39, 0.78, 0.45),
+    ),
+}
 
 
 class AdsMixin:
@@ -70,6 +93,12 @@ class AdsMixin:
             self.speak(pick_ad_surprise_line(mood, intensity))
             if not self._running:
                 return
+        click_regions = [
+            (*rect, self._open_ad_link)
+            for rect in AD_CLICK_REGIONS.get(
+                os.path.basename(image_path).lower(), ()
+            )
+        ]
         self.root.after(
             0,
             lambda: self.show_popup_image(
@@ -77,5 +106,14 @@ class AdsMixin:
                 title="KinitoPET Ad",
                 min_long_edge=self.AD_MIN_LONG_EDGE_PX,
                 random_position=True,
+                click_regions=click_regions,
             ),
         )
+
+    def _open_ad_link(self) -> None:
+        """50/50 chance: open the KinitoPET Steam page or the official website."""
+        url = AD_STEAM_URL if random.random() < 0.5 else kinito_pet_url
+        try:
+            webbrowser.open(url)
+        except webbrowser.Error:
+            pass

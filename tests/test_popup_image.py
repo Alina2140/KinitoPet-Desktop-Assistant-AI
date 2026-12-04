@@ -198,3 +198,20 @@ def test_show_popup_image_random_position_uses_monitors(tmp_path):
 
     pick_origin.assert_called_once()
     assert geometries[-1] == "200x100+123+456"
+
+
+def test_bind_image_click_regions_fires_only_inside_region():
+    label = MagicMock()
+    label.winfo_width.return_value = 200
+    label.winfo_height.return_value = 100
+    hits = []
+
+    ProgramsStub._bind_image_click_regions(
+        label, [(0.5, 0.5, 1.0, 1.0, lambda: hits.append("hit"))]
+    )
+    click = label.bind.call_args_list[0].args[1]
+
+    click(MagicMock(x=30, y=20))
+    assert hits == []
+    click(MagicMock(x=150, y=80))
+    assert hits == ["hit"]
