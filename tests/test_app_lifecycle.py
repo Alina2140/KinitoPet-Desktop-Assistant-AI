@@ -119,6 +119,28 @@ def test_say_goodbye_shuts_down_and_schedules_quit(goodbye_app):
     assert delay >= 3000
 
 
+def test_say_goodbye_keeps_running_until_after_speech(goodbye_app):
+    """The bubble reveal refuses timers once _running is False — flag goes off post-TTS."""
+    seen_running = []
+    goodbye_app.speak = MagicMock(
+        side_effect=lambda *a, **k: seen_running.append(goodbye_app._running)
+    )
+    goodbye_app._bubble_close_delay_after_tts = SpeechMixin._bubble_close_delay_after_tts.__get__(
+        goodbye_app, FloatingAssistant
+    )
+    with (
+        patch("kinito.app.random.choice", return_value=GOODBYE_LINES[0]),
+        patch(
+            "kinito.app.threading.Thread",
+            side_effect=lambda target, daemon=True: MagicMock(start=target),
+        ),
+    ):
+        goodbye_app.say_goodbye()
+
+    assert seen_running == [True]
+    assert goodbye_app._running is False
+
+
 def test_on_destroy_ignores_child_widgets(goodbye_app):
     event = MagicMock()
     event.widget = MagicMock()

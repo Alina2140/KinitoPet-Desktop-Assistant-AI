@@ -1503,7 +1503,6 @@ class FloatingAssistant(
 
     def say_goodbye(self):
         """Shut down features, speak a farewell, then quit the application."""
-        self._running = False
         self._cancel_periodic_timers()
         self._cancel_auto_wake_timer()
         if hasattr(self, "_clear_reminder"):
@@ -1530,6 +1529,7 @@ class FloatingAssistant(
 
         def run_goodbye():
             self.speak(line, show_bubble=True, wait_for_tts=True, allow_in_focus=True)
+            self._running = False
             delay = self._bubble_close_delay_after_tts(line) + self.GOODBYE_QUIT_EXTRA_MS
             self.root.after(delay, self._quit_app)
 
@@ -1537,6 +1537,7 @@ class FloatingAssistant(
 
     def _quit_app(self):
         """Close the speech bubble and destroy the Tk root."""
+        self._running = False
         self.close_speech_bubble()
         try:
             self.root.quit()
