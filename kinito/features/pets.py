@@ -102,6 +102,9 @@ def _load_pet_photos(sprite: dict, scale: float = 1.0) -> dict:
             )
         except OSError:
             pass
+    reflected_directions = {"left": "right", "right": "left",
+                            "top_left": "top_right", "top_right": "top_left",
+                            "bottom_left": "bottom_right", "bottom_right": "bottom_left"}
     for direction, path in sprite.get("look_paths", {}).items():
         try:
             with Image.open(path) as source:
@@ -115,14 +118,24 @@ def _load_pet_photos(sprite: dict, scale: float = 1.0) -> dict:
             photos[f"look_{direction}"] = ImageTk.PhotoImage(
                 _composite_on_chroma(look_img)
             )
+            reflected = reflected_directions.get(direction, direction)
+            photos[f"mirrored_look_{reflected}"] = ImageTk.PhotoImage(
+                _composite_on_chroma(look_img.transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+            )
         except OSError:
             pass
+    native_side = PET_BASE_FACING.get(sprite.get("id", ""), "right")
+    for side in ("left", "right"):
+        prefix = "" if side == native_side else "mirrored_"
+        photos[side] = photos.get(f"{prefix}look_{side}",
+                                  photos.get(f"{prefix}look_center", photos[side]))
     return photos
 
 
 class MiniPet:
     """One small companion window with a wander/follow/sleep state machine."""
 
+    DRAG_START_DISTANCE_PX = 4.0
     THROW_SPEED_MULT = 0.7
     BLINK_SECONDS = 0.16
     BLINK_INTERVAL_SECONDS = (10, 30)
@@ -173,6 +186,7 @@ class MiniPet:
         self._throw_after_id = None
         self._throw_bounces = 0
         self._drag_offset = (0, 0)
+        self._drag_origin = (0.0, 0.0)
         self._drag_moved = False
         self.destroyed = False
 
@@ -216,8 +230,7 @@ class MiniPet:
         self._drag_samples = []
         self._record_drag_sample()
         self.dragging = True
-        self.look_direction = None
-        self._refresh_image()
+        self._drag_origin = (self.x, self.y)
         self._drag_moved = False
         self.social = None
         self._close_dismiss_popup()
@@ -241,12 +254,18 @@ class MiniPet:
             new_y = float(int(event.y_root) - self._drag_offset[1])
         except (AttributeError, TypeError):
             return
+        if (not self._drag_moved
+                and math.hypot(new_x - self._drag_origin[0], new_y - self._drag_origin[1])
+                < self.DRAG_START_DISTANCE_PX):
+            return
+        self.look_direction = None
         if abs(new_x - self.x) > 2.0:
             facing_left = new_x < self.x
             if facing_left != self.facing_left:
                 self.facing_left = facing_left
                 self._set_image("left" if facing_left else "right")
         self._drag_moved = True
+        self._refresh_image()
         self.x, self.y = new_x, new_y
         self._record_drag_sample()
         self._place(self.x, self.y)
@@ -444,10 +463,12 @@ class MiniPet:
         if self.sleeping:
             key = "sleep"
         photo = self.photos.get(key)
-        if photo is None and key.startswith("look_"):
-            photo = self.photos.get("look_center") or self.photos.get(
-                "left" if self.facing_left else "right"
-            )
+        if key.startswith("look_"):
+            native_left = PET_BASE_FACING.get(self.sprite_id, "right") == "left"
+            prefix = "mirrored_" if self.facing_left != native_left else ""
+            photo = (self.photos.get(f"{prefix}{key}")
+                     or self.photos.get(f"{prefix}look_center")
+                     or self.photos.get("left" if self.facing_left else "right"))
         blink_key = "left" if self.facing_left else "right"
         if key in ("left", "right"):
             blink_key = key

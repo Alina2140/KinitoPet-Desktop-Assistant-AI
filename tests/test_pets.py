@@ -89,6 +89,7 @@ def _looking_pet(pets):
     for direction in ("center", "left", "right", "top", "bottom", "top_left",
                       "top_right", "bottom_left", "bottom_right"):
         pet.photos[f"look_{direction}"] = MagicMock(width=lambda: 60, height=lambda: 50)
+        pet.photos[f"mirrored_look_{direction}"] = pet.photos[f"look_{direction}"]
     return pet
 
 
@@ -163,7 +164,7 @@ def test_pet_look_photo_loader_preserves_direction_pixels(tmp_path):
 
     def photo(image):
         captured.append(image.copy())
-        return MagicMock()
+        return image.copy()
 
     with patch("kinito.features.pets.ImageTk.PhotoImage", side_effect=photo):
         photos = _load_pet_photos({
@@ -172,8 +173,118 @@ def test_pet_look_photo_loader_preserves_direction_pixels(tmp_path):
         }, scale=2.0)
     assert "look_top" in photos
     assert "look_left" not in photos
-    assert captured[-1].size == (8, 4)
-    assert captured[-1].getpixel((0, 0)) == (0, 255, 0)
+    assert photos["look_top"].size == (8, 4)
+    assert photos["look_top"].getpixel((0, 0)) == (0, 255, 0)
+
+
+@pytest.mark.parametrize("sprite_id", ["jade", "kinito", "sam"])
+@pytest.mark.parametrize("directions", [("center",), ("center", "left", "right")])
+def test_directional_movement_and_blink_share_body_facing(tmp_path, sprite_id, directions):
+    from PIL import Image
+
+    from kinito.features.pets import _load_pet_photos
+
+    path = tmp_path / "base.png"
+    blink = tmp_path / "blink.png"
+    for target in (path, blink):
+        image = Image.new("RGBA", (4, 2), "red")
+        image.putpixel((0, 0), (0, 255, 0, 255))
+        image.save(target)
+    with patch("kinito.features.pets.ImageTk.PhotoImage", side_effect=lambda image: image.copy()):
+        photos = _load_pet_photos({
+            "id": sprite_id, "path": str(path), "blink_path": str(blink),
+            "look_paths": {direction: str(path) for direction in directions},
+        })
+    native_side = "right" if sprite_id == "sam" else "left"
+    for side in ("left", "right"):
+        expected = (0, 255, 0) if side == native_side else (255, 0, 0)
+        assert photos[side].getpixel((0, 0)) == expected
+        assert photos[f"blink{side}"].getpixel((0, 0)) == expected
+
+
+@pytest.mark.parametrize("walking_side", ["left", "right"])
+@pytest.mark.parametrize("gaze_side", ["left", "right"])
+def test_mini_kinito_walk_look_and_blink_keep_body_and_eye_directions(pets, tmp_path, walking_side, gaze_side):
+    from PIL import Image
+
+    from kinito.features.pets import _load_pet_photos
+
+    paths = {}
+    for direction, eye_x in (("center", 1), ("left", 0), ("right", 3)):
+        path = tmp_path / f"{direction}.png"
+        image = Image.new("RGBA", (4, 2), "red")
+        image.putpixel((0, 0), (0, 255, 0, 255))
+        image.putpixel((eye_x, 1), (0, 0, 255, 255))
+        image.save(path)
+        paths[direction] = str(path)
+    with patch("kinito.features.pets.ImageTk.PhotoImage", side_effect=lambda image: image.copy()):
+        photos = _load_pet_photos({
+            "id": "kinito", "path": paths["center"], "blink_path": paths["center"],
+            "look_paths": paths,
+        })
+    pet = _fake_pet(pets, "kinito")
+    pet.photos = photos
+    pet.target = (-100.0 if walking_side == "left" else 100.0, 0.0)
+    now = time.monotonic()
+    pet._move_toward(now)
+    body_x = 0 if walking_side == "left" else 3
+    walking = pet.label.config.call_args.kwargs["image"]
+    assert walking.getpixel((body_x, 0)) == (0, 255, 0)
+    assert walking.getpixel((body_x, 1)) == (0, 0, 255)
+    pet._look_at_point(-1000.0 if gaze_side == "left" else 1000.0, 25.0)
+    looking = pet.label.config.call_args.kwargs["image"]
+    assert looking.getpixel((body_x, 0)) == (0, 255, 0)
+    assert looking.getpixel((0 if gaze_side == "left" else 3, 1)) == (0, 0, 255)
+    pet.next_blink_at = now - 1.0
+    pet._blink_step(now)
+    blinking = pet.label.config.call_args.kwargs["image"]
+    assert blinking.getpixel((body_x, 0)) == (0, 255, 0)
+    pet._blink_step(pet.blink_until + 1.0)
+    assert pet.label.config.call_args.kwargs["image"] is looking
+
+
+@pytest.mark.parametrize("sprite_id,native_side", [("jade", "left"), ("sam", "right")])
+def test_legacy_pet_keeps_mirrored_facing_fallback(tmp_path, sprite_id, native_side):
+    from PIL import Image
+
+    from kinito.features.pets import _load_pet_photos
+
+    path = tmp_path / "legacy.png"
+    image = Image.new("RGBA", (4, 2), "red")
+    image.putpixel((0, 0), (0, 255, 0, 255))
+    image.save(path)
+    with patch("kinito.features.pets.ImageTk.PhotoImage", side_effect=lambda image: image.copy()):
+        photos = _load_pet_photos({"id": sprite_id, "path": str(path), "blink_path": str(path)})
+    other_side = "right" if native_side == "left" else "left"
+    for prefix in ("", "blink"):
+        assert photos[f"{prefix}{native_side}"].getpixel((0, 0)) == (0, 255, 0)
+        assert photos[f"{prefix}{other_side}"].getpixel((0, 0)) == (255, 0, 0)
+
+
+@pytest.mark.parametrize("facing_left", [True, False])
+def test_click_without_drag_preserves_look_image(pets, facing_left):
+    pet = _looking_pet(pets)
+    pet.facing_left = facing_left
+    pet.look_direction = "top"
+    pet._refresh_image()
+    pet.label.config.reset_mock()
+    event = MagicMock(x_root=20, y_root=20)
+    pet._on_drag_start(event)
+    pet._on_drag_end()
+    assert pet.look_direction == "top"
+    assert pet.facing_left == facing_left
+    pet.label.config.assert_not_called()
+
+
+def test_tiny_drag_motion_does_not_turn_pet(pets):
+    pet = _looking_pet(pets)
+    pet.look_direction = "top"
+    pet._on_drag_start(MagicMock(x_root=20, y_root=20))
+    pet._on_drag_move(MagicMock(x_root=17, y_root=20))
+    assert not pet._drag_moved
+    assert pet.look_direction == "top"
+    assert not pet.facing_left
+    assert (pet.x, pet.y) == (0.0, 0.0)
 
 
 def test_spawn_pet_respects_max_count(pets):
