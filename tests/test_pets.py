@@ -1061,6 +1061,232 @@ def test_dismiss_all_pets_destroys_everything(pets):
     assert pets._pets == []
 
 
+def test_repeated_mini_throws_can_make_kinito_comment_without_mood_change(pets):
+    pet = _fake_pet(pets)
+    pets._can_initiate_spontaneous_speech = MagicMock(return_value=True)
+    pets.on_throw = MagicMock()
+    count = pets.PET_THROW_REACT_COUNT
+    step = pets.PET_THROW_REACT_WINDOW_SECONDS / (2 * count)
+    reaction_at = 10.0 + (count - 1) * step
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        for index in range(count - 1):
+            pets._note_pet_throw(pet, 10.0 + index * step)
+            pets.speak.assert_not_called()
+        pets._note_pet_throw(pet, reaction_at)
+    pets.speak.assert_called_once()
+    assert pets.speak.call_args.kwargs == {"skip_ai": True}
+    pets.on_throw.assert_not_called()
+    cooldown_step = min(step, pets.PET_THROW_REACT_COOLDOWN_SECONDS / (2 * count))
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        for index in range(count):
+            pets._note_pet_throw(pet, reaction_at + (index + 1) * cooldown_step)
+    assert pets.speak.call_count == 1
+
+
+def test_mini_throw_reaction_counts_different_pets_and_expires_old_throws(pets):
+    pets._can_initiate_spontaneous_speech = MagicMock(return_value=True)
+    a, b = _fake_pet(pets), _fake_pet(pets, "sam")
+    count = pets.PET_THROW_REACT_COUNT
+    window = pets.PET_THROW_REACT_WINDOW_SECONDS
+    start = 1.0 + window + 1.0
+    step = window / (2 * count)
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        pets._note_pet_throw(a, 1.0)
+        for index in range(count - 1):
+            pets._note_pet_throw((a, b)[index % 2], start + index * step)
+            pets.speak.assert_not_called()
+        pets._note_pet_throw(b, start + (count - 1) * step)
+    pets.speak.assert_called_once()
+
+
+@pytest.mark.parametrize("blocked", ["speech", "focus", "paused", "stopped", "chance"])
+def test_mini_throw_reaction_respects_speech_gates_and_chance(pets, blocked):
+    pet = _fake_pet(pets)
+    pets._can_initiate_spontaneous_speech = MagicMock(return_value=blocked != "speech")
+    pets._focus_mode = blocked == "focus"
+    pets.paused = blocked == "paused"
+    pets._running = blocked != "stopped"
+    with patch("kinito.features.pets.random.random",
+               return_value=1.0 if blocked == "chance" else 0.0):
+        count = pets.PET_THROW_REACT_COUNT
+        step = pets.PET_THROW_REACT_WINDOW_SECONDS / (2 * count)
+        for index in range(count):
+            pets._note_pet_throw(pet, 10.0 + index * step)
+    pets.speak.assert_not_called()
+
+
+def test_fast_pet_drag_starts_throw_without_mood_or_speech(pets):
+    pet = _fake_pet(pets)
+    pet.x = pet.y = 100.0
+    pets.on_throw = MagicMock()
+    with patch("kinito.features.pets.time.monotonic", return_value=10.0) as clock:
+        pet._on_drag_start(MagicMock(x_root=100, y_root=100))
+        clock.return_value = 10.04
+        pet._on_drag_move(MagicMock(x_root=220, y_root=80))
+        pet._on_drag_end()
+    assert pet._throwing
+    assert pet._throw_vx > 0
+    assert pet._throw_vy < 0
+    assert pets._pet_throw_times == [10.04]
+    assert pet.social is None
+    assert not pets._pet_settled(pet)
+    pets.speak.assert_not_called()
+    pets.on_throw.assert_not_called()
+
+
+@pytest.mark.parametrize("pause,release", [(False, 10.3), (True, 10.04)])
+def test_pet_held_still_or_paused_does_not_throw(pets, pause, release):
+    pet = _fake_pet(pets)
+    pets.paused = pause
+    with patch("kinito.features.pets.time.monotonic", return_value=10.0) as clock:
+        pet._on_drag_start(MagicMock(x_root=0, y_root=0))
+        clock.return_value = 10.04
+        pet._on_drag_move(MagicMock(x_root=200, y_root=0))
+        clock.return_value = release
+        pet._on_drag_end()
+    assert not pet._throwing
+
+
+def test_pet_throw_uses_reduced_speed_and_separate_animation_timer(pets):
+    from kinito.movement import MovementMixin
+
+    pet = _fake_pet(pets)
+    pet.x, pet.y = 500.0, 300.0
+    pet._start_throw(1500.0, -1000.0, 10.0)
+    assert pet._throw_vx == pytest.approx(1050.0)
+    assert pet._throw_vy == pytest.approx(-700.0)
+    delay, callback = pets.root.after.call_args.args
+    assert delay == MovementMixin.THROW_FRAME_MS
+    pet.tick(10.01)
+    assert (pet.x, pet.y) == (500.0, 300.0)
+    with (
+        patch("kinito.features.pets.time.monotonic", return_value=10.016),
+        patch("kinito.features.pets.clamp_origin_for_movement",
+              side_effect=lambda x, y, *a, **kw: (x, y)),
+    ):
+        callback()
+    assert pet.x > 500.0
+    assert pet.y < 300.0
+    assert pets.root.after.call_count == 2
+    assert pet._throw_after_id is not None
+    pet._on_drag_start(MagicMock(x_root=0, y_root=0))
+    assert pet._throw_after_id is None
+    pets.root.after_cancel.assert_called_once()
+
+
+@pytest.mark.parametrize("stop", ["pause", "destroy", "hopout", "shutdown", "missing"])
+def test_pet_throw_timer_does_not_continue_after_stop(pets, stop):
+    pet = _fake_pet(pets)
+    pet._start_throw(1500.0, 0.0, 10.0)
+    callback = pets.root.after.call_args.args[1]
+    if stop == "pause":
+        pets.paused = True
+    elif stop == "destroy":
+        pet.destroy()
+    elif stop == "hopout":
+        pet.state = PET_STATE_HOPOUT
+    elif stop == "shutdown":
+        pets._running = False
+    else:
+        pet.window.winfo_exists.return_value = False
+    pets.root.after.reset_mock()
+    position = (pet.x, pet.y)
+    callback()
+    assert not pet._throwing
+    assert pet._throw_after_id is None
+    assert (pet.x, pet.y) == position
+    pets.root.after.assert_not_called()
+
+
+def test_pet_throw_moves_bounces_and_resumes_normal_behavior(pets):
+    pet = _fake_pet(pets)
+    pet.x, pet.y = 500.0, 300.0
+    pet._start_throw(1500.0, -1000.0, 10.0)
+    pet._move_toward = MagicMock()
+    with patch("kinito.features.pets.clamp_origin_for_movement",
+               side_effect=lambda x, y, *a, **kw: (x, y)):
+        pet._throw_step(10.05)
+    assert pet.x > 500.0
+    assert pet.y < 300.0
+    assert pet._throw_vy > -1000.0
+    pet._move_toward.assert_not_called()
+    with patch("kinito.features.pets.clamp_origin_for_movement", return_value=(600, 400)):
+        for index in range(1, 5):
+            pet._throw_step(10.05 + index * 0.05)
+            if not pet._throwing:
+                break
+    assert not pet._throwing
+    assert pet._throw_vx == pet._throw_vy == 0.0
+    pets.speak.assert_not_called()
+
+
+@pytest.mark.parametrize("x,bounces", [(750.0, False), (1550.0, True)])
+def test_pet_throw_crosses_monitor_seams_but_bounces_at_desktop_edge(pets, x, bounces):
+    pet = _fake_pet(pets)
+    pet.x, pet.y = x, 100.0
+    pet._start_throw(1500.0, 0.0, 10.0)
+    with patch("kinito.window_targets.list_monitor_rects",
+               return_value=[(0, 0, 800, 600), (800, 0, 800, 600)]):
+        pet._throw_step(10.05)
+    assert pet.x > 800.0
+    assert (pet._throw_vx < 0) == bounces
+    assert pet._throw_bounces == int(bounces)
+    assert not pets._pet_settled(pet)
+
+
+def test_pet_throw_speed_is_capped(pets):
+    from kinito.movement import MovementMixin
+
+    pet = _fake_pet(pets)
+    with patch("kinito.features.pets.time.monotonic", return_value=10.0) as clock:
+        pet._on_drag_start(MagicMock(x_root=0, y_root=0))
+        clock.return_value = 10.01
+        pet._on_drag_move(MagicMock(x_root=10000, y_root=-10000))
+        pet._on_drag_end()
+    assert math.hypot(pet._throw_vx, pet._throw_vy) == pytest.approx(
+        MovementMixin.THROW_MAX_SPEED_PX_S * MiniPet.THROW_SPEED_MULT
+    )
+
+
+def test_pet_pause_and_destroy_cancel_throw(pets):
+    pet = _fake_pet(pets)
+    pets._pet_work_rect = lambda *_: (0, 0, 1920, 1080)
+    pets._pets = [pet]
+    pet._start_throw(1500.0, 0.0, 10.0)
+    pets.paused = True
+    pet.tick(10.05)
+    assert not pet._throwing
+    assert pet.state == PET_STATE_SLEEP
+    pet._start_throw(1500.0, 0.0, 11.0)
+    pet.destroy()
+    assert not pet._throwing
+    assert pet._throw_vx == pet._throw_vy == 0.0
+    pet.tick(11.05)
+    assert pet.destroyed
+
+
+def test_pet_throw_can_be_caught_and_shutdown_overrides_it(pets):
+    pet = _fake_pet(pets)
+    pet._start_throw(1500.0, 0.0, 10.0)
+    pet._on_drag_start(MagicMock(x_root=0, y_root=0))
+    assert pet.dragging
+    assert not pet._throwing
+    pet.dragging = False
+    pet._start_throw(1500.0, 0.0, 10.0)
+    pet.state = PET_STATE_HOPOUT
+    pet.hop_until = 20.0
+    pet.tick(11.0)
+    assert not pet._throwing
+    assert pet.state == PET_STATE_HOPOUT
+
+
+def test_thrown_pet_is_not_a_social_partner(pets):
+    a, b = _fake_pet(pets), _fake_pet(pets)
+    pets._pets = [a, b]
+    b._start_throw(1500.0, 0.0, 10.0)
+    assert not pets._pet_try_social(a)
+
+
 def test_pet_drag_moves_window_and_pauses_tick(pets):
     pet = _fake_pet(pets)
     pet.x, pet.y = 100.0, 100.0

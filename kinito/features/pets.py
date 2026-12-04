@@ -12,6 +12,7 @@ from PIL import Image, ImageTk
 
 from content import dialogue as dlg
 from kinito.assets import bomp_file_path, look_direction_from_delta
+from kinito.movement import MovementMixin
 from kinito.tk_timers import cancel_after, schedule_after
 from kinito.tk_toplevels import (
     create_staged_toplevel,
@@ -19,6 +20,7 @@ from kinito.tk_toplevels import (
     reveal_staged_toplevel,
 )
 from kinito.window_icon import apply_window_icon
+from kinito.window_targets import clamp_origin_for_movement
 
 PET_STATE_FOLLOW = "follow"
 PET_STATE_WANDER = "wander"
@@ -121,6 +123,7 @@ def _load_pet_photos(sprite: dict, scale: float = 1.0) -> dict:
 class MiniPet:
     """One small companion window with a wander/follow/sleep state machine."""
 
+    THROW_SPEED_MULT = 0.7
     BLINK_SECONDS = 0.16
     BLINK_INTERVAL_SECONDS = (10, 30)
     LOOK_RADIUS_PX = 160.0
@@ -163,6 +166,12 @@ class MiniPet:
         self.social: dict | None = None
         self.orbit_angle = random.uniform(0, math.tau)
         self.dragging = False
+        self._drag_samples: list[tuple[float, float, float]] = []
+        self._throwing = False
+        self._throw_vx = self._throw_vy = 0.0
+        self._throw_last_t = 0.0
+        self._throw_after_id = None
+        self._throw_bounces = 0
         self._drag_offset = (0, 0)
         self._drag_moved = False
         self.destroyed = False
@@ -203,6 +212,9 @@ class MiniPet:
 
     def _on_drag_start(self, event=None):
         """Begin dragging the pet with the left mouse button."""
+        self._finish_throw()
+        self._drag_samples = []
+        self._record_drag_sample()
         self.dragging = True
         self.look_direction = None
         self._refresh_image()
@@ -236,6 +248,7 @@ class MiniPet:
                 self._set_image("left" if facing_left else "right")
         self._drag_moved = True
         self.x, self.y = new_x, new_y
+        self._record_drag_sample()
         self._place(self.x, self.y)
 
     def _on_drag_end(self, _event=None):
@@ -243,6 +256,19 @@ class MiniPet:
         if not self.dragging:
             return
         self.dragging = False
+        now = time.monotonic()
+        samples = [sample for sample in self._drag_samples
+                   if now - sample[0] <= MovementMixin.THROW_SAMPLE_WINDOW_MS / 1000.0]
+        self._drag_samples = []
+        vx, vy, speed = MovementMixin._velocity_from_samples(
+            samples, MovementMixin.THROW_MAX_SPEED_PX_S, MovementMixin.THROW_VELOCITY_SCALE
+        )
+        if (self._drag_moved and not getattr(self.app, "paused", False)
+                and self.state != PET_STATE_HOPOUT
+                and speed >= MovementMixin.THROW_MIN_SPEED_PX_S):
+            self._start_throw(vx, vy, now)
+            self.app._note_pet_throw(self, now)
+            return
         if self._drag_moved:
             play = getattr(self.app, "play_sfx", None)
             if callable(play):
@@ -251,6 +277,92 @@ class MiniPet:
         self.idle_until = 0.0
         if self.state == PET_STATE_LEAVE:
             self.target = self.app._pet_exit_point_for(self)
+
+    def _record_drag_sample(self) -> None:
+        now = time.monotonic()
+        self._drag_samples.append((now, self.x, self.y))
+        self._drag_samples = [sample for sample in self._drag_samples
+                              if now - sample[0] <= MovementMixin.THROW_SAMPLE_WINDOW_MS / 1000.0]
+
+    def _start_throw(self, vx: float, vy: float, now: float) -> None:
+        self._throwing = True
+        self._throw_vx, self._throw_vy = vx * self.THROW_SPEED_MULT, vy * self.THROW_SPEED_MULT
+        self._throw_last_t = now
+        self._throw_bounces = 0
+        self._drag_samples = []
+        self.social = None
+        self.sleeping = False
+        self.target = None
+        self.away_since = None
+        if self.state != PET_STATE_LEAVE:
+            self.state = PET_STATE_FOLLOW
+        self.facing_left = vx < 0
+        self._set_image("left" if self.facing_left else "right")
+        schedule_after(self.app.root, self, "_throw_after_id",
+                       MovementMixin.THROW_FRAME_MS, self._throw_tick)
+
+    def _finish_throw(self) -> None:
+        cancel_after(self.app.root, self, "_throw_after_id")
+        if not self._throwing:
+            return
+        self._throwing = False
+        self._throw_vx = self._throw_vy = 0.0
+        self.away_since = None
+        self.idle_until = 0.0
+        if self.state == PET_STATE_LEAVE:
+            self.target = self.app._pet_exit_point_for(self)
+
+    def _throw_tick(self) -> None:
+        self._throw_after_id = None
+        if not self._throwing:
+            return
+        if (self.destroyed or self.window is None or self.dragging
+                or self.state == PET_STATE_HOPOUT or getattr(self.app, "paused", False)
+                or not getattr(self.app, "_running", True)):
+            self._finish_throw()
+            return
+        try:
+            exists = self.window.winfo_exists()
+        except tk.TclError:
+            exists = False
+        if not exists:
+            self._finish_throw()
+            return
+        self._throw_step(time.monotonic())
+        if self._throwing:
+            schedule_after(self.app.root, self, "_throw_after_id",
+                           MovementMixin.THROW_FRAME_MS, self._throw_tick)
+
+    def _throw_step(self, now: float) -> None:
+        physics = MovementMixin
+        dt = min(max(now - self._throw_last_t, 0.0), physics.THROW_MAX_DT)
+        self._throw_last_t = now
+        drag = max(0.0, 1.0 - physics.THROW_AIR_DRAG * dt)
+        vx = self._throw_vx * drag
+        vy = (self._throw_vy + physics.THROW_GRAVITY * dt) * drag
+        x, y = self.x + vx * dt, self.y + vy * dt
+        width, height = self._pet_draw_size()
+        cx, cy = clamp_origin_for_movement(x, y, width, height, vx=vx, vy=vy)
+        bounced = abs(cx - x) > 0.5 or abs(cy - y) > 0.5
+        hit_floor = cy < y - 0.5
+        if abs(cx - x) > 0.5:
+            vx = -vx * physics.THROW_BOUNCE_DAMPING
+        if abs(cy - y) > 0.5:
+            vy = -vy * physics.THROW_BOUNCE_DAMPING
+        if hit_floor:
+            vx *= max(0.0, 1.0 - physics.THROW_FLOOR_FRICTION * dt)
+        if bounced:
+            self._throw_bounces += 1
+        self._throw_vx, self._throw_vy = vx, vy
+        self.x, self.y = float(cx), float(cy)
+        self.facing_left = vx < 0
+        self._set_image("left" if self.facing_left else "right")
+        self._place(self.x, self.y)
+        speed = math.hypot(vx, vy)
+        if (self._throw_bounces >= physics.THROW_MAX_BOUNCES
+                or (bounced and speed < physics.THROW_STOP_SPEED_PX_S)
+                or speed < 40.0):
+            self._finish_throw()
 
     def _on_right_click(self, event=None):
         """Offer a small 'Send away' button next to the pet."""
@@ -306,6 +418,10 @@ class MiniPet:
     def destroy(self) -> None:
         """Tear down the pet window immediately."""
         self.destroyed = True
+        cancel_after(self.app.root, self, "_throw_after_id")
+        self._throwing = False
+        self._throw_vx = self._throw_vy = 0.0
+        self._drag_samples = []
         self._close_dismiss_popup()
         window = self.window
         self.window = None
@@ -426,6 +542,13 @@ class MiniPet:
         except tk.TclError:
             self.destroyed = True
             return
+
+        if self._throwing:
+            if (self.state == PET_STATE_HOPOUT or getattr(app, "paused", False)
+                    or not getattr(app, "_running", True)):
+                self._finish_throw()
+            else:
+                return
 
         self._blink_step(now)
 
@@ -631,7 +754,7 @@ class MiniPet:
         s = self.social
         app = self.app
         partner = s.get("partner")
-        if partner is not None and (partner.destroyed or partner.dragging):
+        if partner is not None and (partner.destroyed or partner.dragging or partner._throwing):
             return False
         kind = s["kind"]
         if now >= s.get("until", now):
@@ -652,7 +775,7 @@ class MiniPet:
         if kind == "flee":
             chasers = [
                 c for c in s.get("chasers", [partner])
-                if c is not None and not c.destroyed and not c.dragging
+                if c is not None and not c.destroyed and not c.dragging and not c._throwing
             ]
             if not chasers:
                 return False
@@ -697,6 +820,7 @@ class MiniPet:
                 leaper is None
                 or leaper.destroyed
                 or leaper.dragging
+                or leaper._throwing
                 or not leaper.social
                 or leaper.social.get("kind") != "leapfrog"
             ):
@@ -712,7 +836,7 @@ class MiniPet:
             posts = [
                 p
                 for p in s.get("posts", [])
-                if not p.destroyed and not p.dragging
+                if not p.destroyed and not p.dragging and not p._throwing
             ]
             if not posts:
                 return False
@@ -779,6 +903,7 @@ class MiniPet:
                 piggy is None
                 or piggy.destroyed
                 or piggy.dragging
+                or piggy._throwing
                 or not piggy.social
                 or piggy.social.get("kind") not in ("piggy_mid", "piggy_fly")
             ):
@@ -806,7 +931,7 @@ class MiniPet:
                 (
                     t
                     for t in piggy_s.get("throwers", [])
-                    if t is not self and not t.destroyed and not t.dragging
+                    if t is not self and not t.destroyed and not t.dragging and not t._throwing
                 ),
                 None,
             )
@@ -847,13 +972,13 @@ class MiniPet:
             throwers = [
                 t
                 for t in s.get("throwers", [])
-                if not t.destroyed and not t.dragging
+                if not t.destroyed and not t.dragging and not t._throwing
             ]
             if not throwers:
                 return False
             s["throwers"] = throwers
             active = s.get("active")
-            if active is None or active.destroyed or active.dragging:
+            if active is None or active.destroyed or active.dragging or active._throwing:
                 s["active"] = throwers[0]
             if not s.get("ready") and all(
                 (t.social or {}).get("post") is None
@@ -1021,6 +1146,10 @@ class MiniPet:
 class PetsMixin:
     """Spawn, manage, and dismiss small desktop pets around Kinito."""
 
+    PET_THROW_REACT_COUNT = 5
+    PET_THROW_REACT_WINDOW_SECONDS = 30.0
+    PET_THROW_REACT_CHANCE = 0.4
+    PET_THROW_REACT_COOLDOWN_SECONDS = 60.0
     PET_TICK_MS = 50
     PET_SPEED_PX = 3.0
     PET_LEAVE_SPEED_PX = 7.0
@@ -1057,6 +1186,28 @@ class PetsMixin:
     PET_SETTINGS_HEIGHT = 370
 
     # -- sprite catalog / settings ---------------------------------------
+
+    def _note_pet_throw(self, pet: MiniPet, now: float) -> None:
+        throws = [stamp for stamp in getattr(self, "_pet_throw_times", [])
+                  if now - stamp <= self.PET_THROW_REACT_WINDOW_SECONDS]
+        throws.append(now)
+        self._pet_throw_times = throws[-self.PET_THROW_REACT_COUNT:]
+        if (len(throws) < self.PET_THROW_REACT_COUNT
+                or now < getattr(self, "_pet_throw_react_ready_at", 0.0)):
+            return
+        if (not getattr(self, "_running", True) or getattr(self, "paused", False)
+                or getattr(self, "_focus_mode", False)):
+            return
+        can_speak = getattr(self, "_can_initiate_spontaneous_speech", None)
+        if not (callable(can_speak) and can_speak()):
+            return
+        self._pet_throw_times = []
+        self._pet_throw_react_ready_at = now + self.PET_THROW_REACT_COOLDOWN_SECONDS
+        if random.random() >= self.PET_THROW_REACT_CHANCE:
+            return
+        from content.pet_lines import PET_THROW_REACTION_LINES
+
+        self.speak(random.choice(PET_THROW_REACTION_LINES).format(name=pet.name), skip_ai=True)
 
     def _mini_sprite_catalog(self) -> list[dict]:
         catalog = getattr(self, "_pet_sprite_catalog", None)
@@ -1448,7 +1599,7 @@ class PetsMixin:
 
     def _pet_settled(self, pet: MiniPet) -> bool:
         """Whether *pet* currently rests somewhere (not mid-transit)."""
-        if pet.dragging or pet.sleeping:
+        if pet.dragging or pet._throwing or pet.sleeping:
             return False
         return pet.target is None or pet._target_reached(self.PET_ARRIVE_RADIUS)
 
@@ -1537,6 +1688,8 @@ class PetsMixin:
             if p is not pet
             and not p.destroyed
             and p.social is None
+            and not p.dragging
+            and not p._throwing
             and p.state in (PET_STATE_FOLLOW, PET_STATE_WANDER, PET_STATE_REST)
         ]
         if not others:

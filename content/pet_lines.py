@@ -27,6 +27,20 @@ PET_REACTION_LINES = [
 ]
 
 
+PET_THROW_REACTION_LINES = [
+    "Again? {name} is a friend, not a desktop frisbee!",
+    "I don't remember signing the minis up for flight school...",
+    "That's a lot of flying for someone with no wings.",
+    "{name} has spent more time in the air than on the desktop today.",
+    "Careful with my little friends! They're not juggling balls.",
+    "Another launch? Should I start counting down?",
+    "I think {name} has earned a little break from gravity.",
+    "Are we playing catch, or testing the durability of friends?",
+    "The minis would like to remind you that walking is also an option.",
+    "If {name} learns to fly, I'm blaming you.",
+]
+
+
 def pick_pet_reaction_line(name: str = "mini") -> str:
     """Pick a random greeting directed at a nearby pet."""
     return random.choice(PET_REACTION_LINES).format(name=name or "mini")
