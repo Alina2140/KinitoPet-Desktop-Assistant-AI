@@ -84,6 +84,98 @@ def _patched_spawn(stub):
     ), patch.object(MiniPet, "create_window", _create)
 
 
+def _looking_pet(pets):
+    pet = _fake_pet_with_blink(pets)
+    for direction in ("center", "left", "right", "top", "bottom", "top_left",
+                      "top_right", "bottom_left", "bottom_right"):
+        pet.photos[f"look_{direction}"] = MagicMock(width=lambda: 60, height=lambda: 50)
+    return pet
+
+
+@pytest.mark.parametrize("dx,dy,direction", [
+    (0, 0, "center"), (80, 0, "right"), (-80, 0, "left"),
+    (0, -80, "top"), (0, 80, "bottom"), (-60, -60, "top_left"),
+    (60, -60, "top_right"), (-60, 60, "bottom_left"), (60, 60, "bottom_right"),
+])
+def test_pet_looks_at_nearby_mouse(pets, dx, dy, direction):
+    pet = _looking_pet(pets)
+    pets._pet_cursor_point = lambda: (30 + dx, 25 + dy)
+    pet._stand_still(100.0)
+    assert pet.look_direction == direction
+    pet.label.config.assert_called_with(image=pet.photos[f"look_{direction}"])
+
+
+@pytest.mark.parametrize("cursor", [None, (10000, 10000)])
+def test_pet_random_look_holds_then_returns_center(pets, cursor):
+    pet = _looking_pet(pets)
+    pets._pet_cursor_point = lambda: cursor
+    pet.next_look_at = 0.0
+    with patch("kinito.features.pets.random.choice", return_value="top"):
+        pet._stand_still(100.0)
+    assert pet.look_direction == "top"
+    pet._stand_still(100.1)
+    assert pet.look_direction == "top"
+    pet._stand_still(pet.look_until + 0.01)
+    assert pet.look_direction == "center"
+
+
+def test_pet_blink_restores_look_and_movement_clears_it(pets):
+    pet = _looking_pet(pets)
+    pet.look_direction = "top"
+    now = time.monotonic()
+    pet.next_blink_at = now - 1
+    pet._blink_step(now)
+    pet.label.config.assert_called_with(image=pet.photos["blinkright"])
+    pet._blink_step(pet.blink_until + 1)
+    pet.label.config.assert_called_with(image=pet.photos["look_top"])
+    pet.target = (100, 0)
+    pet._move_toward(now)
+    assert pet.look_direction is None
+    pet.label.config.assert_called_with(image=pet.photos["right"])
+
+
+@pytest.mark.parametrize("blocked", ["sleep", "drag", "social", "dance"])
+def test_pet_idle_look_does_not_override_special_states(pets, blocked):
+    pet = _looking_pet(pets)
+    pets._pet_cursor_point = MagicMock(return_value=(30, 0))
+    if blocked == "sleep":
+        pet.sleeping = True
+    elif blocked == "drag":
+        pet.dragging = True
+    elif blocked == "social":
+        pet.social = {"kind": "test"}
+    else:
+        pet.state = PET_STATE_DANCE
+    pet._look_step(100.0)
+    pets._pet_cursor_point.assert_not_called()
+
+
+def test_pet_look_photo_loader_preserves_direction_pixels(tmp_path):
+    from PIL import Image
+
+    from kinito.features.pets import _load_pet_photos
+
+    path = tmp_path / "miniJade.png"
+    img = Image.new("RGBA", (4, 2), "red")
+    img.putpixel((0, 0), (0, 255, 0, 255))
+    img.save(path)
+    captured = []
+
+    def photo(image):
+        captured.append(image.copy())
+        return MagicMock()
+
+    with patch("kinito.features.pets.ImageTk.PhotoImage", side_effect=photo):
+        photos = _load_pet_photos({
+            "id": "jade", "path": str(path),
+            "look_paths": {"top": str(path), "left": str(tmp_path / "missing.png")},
+        }, scale=2.0)
+    assert "look_top" in photos
+    assert "look_left" not in photos
+    assert captured[-1].size == (8, 4)
+    assert captured[-1].getpixel((0, 0)) == (0, 255, 0)
+
+
 def test_spawn_pet_respects_max_count(pets):
     pets._pets.append(_fake_pet(pets))
     assert pets._pet_max_count() == 1

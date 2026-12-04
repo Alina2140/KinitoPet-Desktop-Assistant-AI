@@ -11,7 +11,7 @@ from tkinter import Frame, IntVar, Label, Scale, Toplevel
 from PIL import Image, ImageTk
 
 from content import dialogue as dlg
-from kinito.assets import bomp_file_path
+from kinito.assets import bomp_file_path, look_direction_from_delta
 from kinito.tk_timers import cancel_after, schedule_after
 from kinito.tk_toplevels import (
     create_staged_toplevel,
@@ -100,6 +100,21 @@ def _load_pet_photos(sprite: dict, scale: float = 1.0) -> dict:
             )
         except OSError:
             pass
+    for direction, path in sprite.get("look_paths", {}).items():
+        try:
+            with Image.open(path) as source:
+                look_img = source.convert("RGBA")
+            if abs(scale - 1.0) > 0.02:
+                look_img = look_img.resize(
+                    (max(1, round(look_img.width * scale)),
+                     max(1, round(look_img.height * scale))),
+                    Image.Resampling.NEAREST,
+                )
+            photos[f"look_{direction}"] = ImageTk.PhotoImage(
+                _composite_on_chroma(look_img)
+            )
+        except OSError:
+            pass
     return photos
 
 
@@ -108,6 +123,10 @@ class MiniPet:
 
     BLINK_SECONDS = 0.16
     BLINK_INTERVAL_SECONDS = (10, 30)
+    LOOK_RADIUS_PX = 160.0
+    LOOK_DEADZONE_PX = 16.0
+    LOOK_INTERVAL_SECONDS = (3.0, 7.0)
+    LOOK_HOLD_SECONDS = (1.0, 2.5)
 
     def __init__(self, app, sprite: dict, photos: dict):
         self.app = app
@@ -123,6 +142,9 @@ class MiniPet:
         self.target: tuple[float, float] | None = None
         self.facing_left = False
         self.sleeping = False
+        self.look_direction: str | None = None
+        self.look_until = 0.0
+        self.next_look_at = time.monotonic() + random.uniform(*self.LOOK_INTERVAL_SECONDS)
         self.blink_until = 0.0
         self.next_blink_at = time.monotonic() + random.uniform(
             *self.BLINK_INTERVAL_SECONDS
@@ -182,6 +204,8 @@ class MiniPet:
     def _on_drag_start(self, event=None):
         """Begin dragging the pet with the left mouse button."""
         self.dragging = True
+        self.look_direction = None
+        self._refresh_image()
         self._drag_moved = False
         self.social = None
         self._close_dismiss_popup()
@@ -299,13 +323,24 @@ class MiniPet:
     def _set_image(self, key: str, *, mirror: bool = False) -> None:
         if self.label is None:
             return
+        if key in ("left", "right"):
+            self.look_direction = None
+        if self.sleeping:
+            key = "sleep"
         photo = self.photos.get(key)
+        if photo is None and key.startswith("look_"):
+            photo = self.photos.get("look_center") or self.photos.get(
+                "left" if self.facing_left else "right"
+            )
+        blink_key = "left" if self.facing_left else "right"
+        if key in ("left", "right"):
+            blink_key = key
         if (
-            key in ("left", "right")
+            key != "sleep"
             and self.blink_until > time.monotonic()
-            and self.photos.get(f"blink{key}") is not None
+            and self.photos.get(f"blink{blink_key}") is not None
         ):
-            photo = self.photos.get(f"blink{key}")
+            photo = self.photos.get(f"blink{blink_key}")
         if photo is None and key == "sleep":
             photo = self.photos.get("left" if self.facing_left else "right")
         if photo is None:
@@ -320,7 +355,39 @@ class MiniPet:
         key = (
             "sleep" if self.sleeping else "left" if self.facing_left else "right"
         )
+        if not self.sleeping and self.look_direction is not None:
+            key = f"look_{self.look_direction}"
         self._set_image(key)
+
+    def _look_step(self, now: float) -> None:
+        if self.sleeping or self.dragging or self.social is not None or self.state not in (
+            PET_STATE_FOLLOW, PET_STATE_REST, PET_STATE_MOUSE
+        ):
+            return
+        directions = [key[5:] for key in self.photos if key.startswith("look_")]
+        if not directions:
+            return
+        cursor = self.app._pet_cursor_point()
+        if cursor is not None:
+            width, height = self._pet_draw_size()
+            dx = cursor[0] - self.x - width / 2
+            dy = cursor[1] - self.y - height / 2
+            if math.hypot(dx, dy) <= self.LOOK_RADIUS_PX:
+                direction = look_direction_from_delta(
+                    dx, dy, deadzone_px=self.LOOK_DEADZONE_PX
+                )
+                self.look_direction = direction if direction in directions else "center"
+                self.look_until = now
+                self.next_look_at = now + random.uniform(*self.LOOK_INTERVAL_SECONDS)
+                self._refresh_image()
+                return
+        if now >= self.next_look_at:
+            self.look_direction = random.choice(directions)
+            self.look_until = now + random.uniform(*self.LOOK_HOLD_SECONDS)
+            self.next_look_at = self.look_until + random.uniform(*self.LOOK_INTERVAL_SECONDS)
+        elif now >= self.look_until:
+            self.look_direction = "center"
+        self._refresh_image()
 
     def _blink_step(self, now: float) -> None:
         """Randomly swap in the blink sprite for a short moment while awake."""
@@ -900,17 +967,21 @@ class MiniPet:
         if now is not None and now < self.idle_hop_until:
             self.hop_phase += 0.5
             hop = abs(math.sin(self.hop_phase)) * 6.0
-        self._set_image("left" if self.facing_left else "right")
+        if self.social is not None:
+            self.look_direction = None
+        self._refresh_image()
+        self._look_step(time.monotonic() if now is None else now)
         self._place(self.x, self.y - hop)
 
     def _face_x(self, x: float) -> None:
         """Turn the sprite to face the given screen x."""
         facing_left = x < self.x
-        if facing_left != self.facing_left:
-            self.facing_left = facing_left
-            self._set_image("left" if facing_left else "right")
+        self.facing_left = facing_left
+        self._set_image("left" if facing_left else "right")
 
     def _dance_step(self, now: float) -> None:
+        self.look_direction = None
+        self._refresh_image()
         self.dance_phase += 0.45
         bounce = abs(math.sin(self.dance_phase)) * 10.0
         if random.random() < 0.06:
@@ -941,6 +1012,7 @@ class MiniPet:
             if facing_left != self.facing_left:
                 self.facing_left = facing_left
                 self._set_image("left" if facing_left else "right")
+        self._set_image("left" if self.facing_left else "right")
         self.hop_phase += 0.5
         hop = abs(math.sin(self.hop_phase)) * hop_height
         self._place(self.x, self.y - hop)

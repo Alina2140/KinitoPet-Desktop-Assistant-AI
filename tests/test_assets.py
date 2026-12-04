@@ -5,6 +5,56 @@ import pytest
 from kinito import assets
 
 
+@pytest.mark.parametrize("name", ["Jade", "Kinito", "Sam"])
+def test_mini_sprite_nested_catalog(tmp_path, monkeypatch, name):
+    monkeypatch.setattr(assets, "minis_directory", str(tmp_path))
+    looking = tmp_path / name / f"{name}Looking"
+    sleeping = tmp_path / name / f"{name}Sleeping"
+    looking.mkdir(parents=True)
+    sleeping.mkdir()
+    for suffix in ("", "Blink", "Top", "Bottom", "Left", "Right",
+                   "TopLeft", "TopRight", "BottomLeft", "BottomRight"):
+        (looking / f"mini{name}{suffix}.png").touch()
+    (sleeping / f"mini{name}Sleep.png").touch()
+    (tmp_path / f"mini{name}.png").touch()
+    catalog = assets.list_mini_sprites()
+    assert len(catalog) == 1
+    sprite = catalog[0]
+    assert sprite["id"] == name.lower()
+    assert sprite["path"] == str(looking / f"mini{name}.png")
+    assert sprite["blink_path"] == str(looking / f"mini{name}Blink.png")
+    assert sprite["sleep_path"] == str(sleeping / f"mini{name}Sleep.png")
+    assert len(sprite["look_paths"]) == 9
+    assert sprite["look_paths"]["top_left"] == str(
+        looking / f"mini{name}TopLeft.png"
+    )
+
+
+def test_project_mini_sprite_catalog():
+    catalog = assets.list_mini_sprites()
+    assert [sprite["id"] for sprite in catalog] == ["jade", "kinito", "sam"]
+    for sprite in catalog:
+        assert set(sprite["look_paths"]) == {
+            "center", "top", "bottom", "left", "right", "top_left",
+            "top_right", "bottom_left", "bottom_right",
+        }
+        assert all(os.path.isfile(sprite[field]) for field in (
+            "path", "sleep_path", "blink_path"
+        ))
+        assert all(os.path.isfile(path) for path in sprite["look_paths"].values())
+
+
+def test_mini_sprite_flat_fallback_and_orphan(tmp_path, monkeypatch):
+    monkeypatch.setattr(assets, "minis_directory", str(tmp_path))
+    for filename in ("miniJade.png", "miniJadeBlink.png", "miniJadeTop.png",
+                     "miniSamSleep.png", "miniSamRight.png"):
+        (tmp_path / filename).touch()
+    catalog = assets.list_mini_sprites()
+    assert [sprite["id"] for sprite in catalog] == ["jade"]
+    assert catalog[0]["sleep_path"] == ""
+    assert catalog[0]["look_paths"]["top"].endswith("miniJadeTop.png")
+
+
 def test_assets_directory_is_under_project_root():
     assert assets.assets_directory.endswith("gameAssets")
     assert os.path.isabs(assets.assets_directory)

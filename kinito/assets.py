@@ -264,12 +264,26 @@ def list_mini_sprites() -> list[dict]:
     name.
     """
     sprites: dict[str, dict] = {}
-    for path in list_image_files(minis_directory):
+    paths = list_image_files(minis_directory)
+    if os.path.isdir(minis_directory):
+        for name in sorted(os.listdir(minis_directory)):
+            directory = os.path.join(minis_directory, name)
+            if os.path.isdir(directory):
+                paths.extend(list_image_files(os.path.join(directory, f"{name}Looking")))
+                paths.extend(list_image_files(os.path.join(directory, f"{name}Sleeping")))
+    directions = {
+        "TopLeft": "top_left", "TopRight": "top_right",
+        "BottomLeft": "bottom_left", "BottomRight": "bottom_right",
+        "Top": "top", "Bottom": "bottom", "Left": "left", "Right": "right",
+    }
+    for path in paths:
         stem = os.path.splitext(os.path.basename(path))[0]
         if not stem.startswith("mini") or len(stem) <= len("mini"):
             continue
         key = stem[len("mini") :]
-        for suffix, field in (("sleep", "sleep_path"), ("blink", "blink_path")):
+        variants = [("sleep", "sleep_path"), ("blink", "blink_path")]
+        variants.extend((suffix.lower(), direction) for suffix, direction in directions.items())
+        for suffix, field in variants:
             if key.lower().endswith(suffix) and len(key) > len(suffix):
                 base = key[: -len(suffix)]
                 entry = sprites.setdefault(
@@ -282,7 +296,10 @@ def list_mini_sprites() -> list[dict]:
                         "blink_path": "",
                     },
                 )
-                entry[field] = path
+                if field in ("sleep_path", "blink_path"):
+                    entry[field] = path
+                else:
+                    entry.setdefault("look_paths", {})[field] = path
                 break
         else:
             entry = sprites.setdefault(
@@ -296,6 +313,7 @@ def list_mini_sprites() -> list[dict]:
                 },
             )
             entry["path"] = path
+            entry.setdefault("look_paths", {})["center"] = path
     return sorted(
         (entry for entry in sprites.values() if entry["path"]),
         key=lambda entry: entry["name"],
