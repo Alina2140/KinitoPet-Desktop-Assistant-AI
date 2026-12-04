@@ -475,6 +475,22 @@ class MiniPet:
             key = f"look_{self.look_direction}"
         self._set_image(key)
 
+    def _look_at_point(self, x: float, y: float) -> None:
+        if self.sleeping or self.dragging or self._throwing:
+            return
+        if not any(key.startswith("look_") for key in self.photos):
+            return
+        width, height = self._pet_draw_size()
+        self.look_direction = look_direction_from_delta(
+            x - self.x - width / 2, y - self.y - height / 2,
+            deadzone_px=self.LOOK_DEADZONE_PX,
+        )
+        self._refresh_image()
+
+    def _look_at_pet(self, pet: MiniPet) -> None:
+        width, height = pet._pet_draw_size()
+        self._look_at_point(pet.x + width / 2, pet.y + height / 2)
+
     def _look_step(self, now: float) -> None:
         if self.sleeping or self.dragging or self.social is not None or self.state not in (
             PET_STATE_FOLLOW, PET_STATE_REST, PET_STATE_MOUSE
@@ -608,7 +624,8 @@ class MiniPet:
         if dist > app.PET_NEAR_RADIUS:
             if self.away_since is None:
                 self.away_since = now
-            if now - self.away_since > app.PET_RETURN_AFTER_SECONDS:
+            if (now - self.away_since > app.PET_RETURN_AFTER_SECONDS
+                    and (self.social or {}).get("kind") != "piggy_fly"):
                 self.state = PET_STATE_FOLLOW
                 self.target = None
                 self.social = None
@@ -748,6 +765,7 @@ class MiniPet:
             self._move_toward(now, speed=app.PET_SPEED_PX * 1.3)
             if self._target_reached(app.PET_ARRIVE_RADIUS * 1.5):
                 self._stand_still(now)
+            self._look_at_point(*cursor)
 
     def _social_step(self, now: float) -> bool:
         """Run one tick of a pet-to-pet interaction; True while engaged."""
@@ -757,13 +775,14 @@ class MiniPet:
         if partner is not None and (partner.destroyed or partner.dragging or partner._throwing):
             return False
         kind = s["kind"]
-        if now >= s.get("until", now):
+        if now >= s.get("until", now) and kind != "piggy_fly":
             return False
 
         if kind == "chase":
             if now < s.get("start_at", 0):
                 self.target = None
                 self._stand_still(now)
+                self._look_at_pet(partner)
                 return True
             angle = s.get("angle", 0.0)
             self.target = (
@@ -771,6 +790,7 @@ class MiniPet:
                 partner.y + math.sin(angle) * 60.0,
             )
             self._move_toward(now, speed=app.PET_SPEED_PX * 1.6)
+            self._look_at_pet(partner)
             return True
         if kind == "flee":
             chasers = [
@@ -795,6 +815,13 @@ class MiniPet:
                     self.y + dy / dist * 150 + random.uniform(-40, 40),
                 )
             self._move_toward(now, speed=app.PET_SPEED_PX * 1.4)
+            return True
+        if kind == "circle_watch":
+            if (partner.social or {}).get("kind") != "circle" or partner.social.get("partner") is not self:
+                return False
+            self.target = None
+            self._stand_still(now)
+            self._look_at_pet(partner)
             return True
         if kind == "circle":
             s["angle"] += 0.09
@@ -1010,6 +1037,14 @@ class MiniPet:
             arc = math.sin(math.pi * progress) * 55.0
             self._place(self.x, self.y - arc)
             if progress >= 1.0:
+                if now >= s.get("until", now):
+                    self.social = None
+                    self.target = None
+                    self.state = PET_STATE_REST
+                    self.rest_until = now + random.uniform(*app.PET_DECIDE_INTERVAL_SECONDS)
+                    self.idle_hop_until = 0.0
+                    self._stand_still(now)
+                    return True
                 self.social = {
                     "kind": "piggy_mid",
                     "throwers": s.get("throwers", []),
@@ -1724,12 +1759,15 @@ class PetsMixin:
                     "until": until,
                 }
         elif kind == "circle":
+            until = now + random.uniform(4.0, 10.0)
             pet.social = {
                 "kind": "circle",
                 "partner": partner,
-                "until": now + random.uniform(4.0, 10.0),
+                "until": until,
                 "angle": math.atan2(pet.y - partner.y, pet.x - partner.x),
             }
+            partner.social = {"kind": "circle_watch", "partner": pet, "until": until}
+            partner.target = None
         elif kind == "visit":
             pet.social = {
                 "kind": "visit",

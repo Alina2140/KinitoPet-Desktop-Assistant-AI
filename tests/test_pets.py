@@ -847,6 +847,63 @@ def test_social_pounce_runs_to_kinito_and_jumps(pets):
     assert a.social is None  # pounce finished
 
 
+@pytest.mark.parametrize("until,landed_kind", [(1001.0, None), (1003.0, "piggy_mid")])
+def test_piggy_finishes_current_flight_before_expiry_or_recall(pets, until, landed_kind):
+    pet = _fake_pet(pets)
+    pet.x, pet.y = 100.0, 200.0
+    pet.away_since = 0.0
+    pet.social = {"kind": "piggy_fly", "from_pos": (100.0, 200.0),
+                  "target": (400.0, 200.0), "t0": 1000.0, "dur": 2.0,
+                  "until": until, "throwers": []}
+    pet.tick(1001.1)
+    assert pet.social["kind"] == "piggy_fly"
+    assert 100.0 < pet.x < 400.0
+    assert pet.window.geometry.call_args.args[0] != f"+{int(pet.x)}+200"
+    pet.tick(1002.0)
+    assert (pet.social or {}).get("kind") == landed_kind
+    assert (pet.x, pet.y) == (400.0, 200.0)
+    pet.window.geometry.assert_called_with("+400+200")
+
+
+@pytest.mark.parametrize("moving", [True, False])
+def test_mouse_follow_looks_at_distant_cursor_while_moving_or_resting(pets, moving):
+    pet = _looking_pet(pets)
+    pet.state = "mouse"
+    pet.mouse_until = 2000.0
+    pets._pet_cursor_point = lambda: (30.0, -1000.0)
+    pets._pet_clamp_point = lambda x, y: (x, y) if moving else (pet.x, pet.y)
+    pet.tick(1000.0)
+    assert pet.look_direction == "top"
+    pet.label.config.assert_called_with(image=pet.photos["look_top"])
+
+
+@pytest.mark.parametrize("waiting", [True, False])
+def test_chasers_watch_the_fleer_instead_of_their_approach_point(pets, waiting):
+    pet = _looking_pet(pets)
+    fleer = _fake_pet(pets)
+    fleer.x, fleer.y = 0.0, -300.0
+    pet.social = {"kind": "chase", "partner": fleer, "angle": 0.0,
+                  "until": 2000.0, "start_at": 1100.0 if waiting else 0.0}
+    pet.tick(1000.0)
+    assert pet.look_direction == "top"
+    pet.label.config.assert_called_with(image=pet.photos["look_top"])
+
+
+def test_circled_pet_tracks_circler_and_releases_when_it_leaves(pets):
+    circler, watcher = _fake_pet(pets), _looking_pet(pets)
+    pets._pets = [circler, watcher]
+    with patch("kinito.features.pets.random.choice", side_effect=[watcher, "circle"]):
+        pets._pet_try_social(circler)
+    assert watcher.social["kind"] == "circle_watch"
+    for x, y, direction in ((300.0, 0.0, "right"), (0.0, -300.0, "top")):
+        circler.x, circler.y = x, y
+        assert watcher._social_step(time.monotonic())
+        assert watcher.look_direction == direction
+        watcher.label.config.assert_called_with(image=watcher.photos[f"look_{direction}"])
+    circler._start_throw(1500.0, 0.0, time.monotonic())
+    assert not watcher._social_step(time.monotonic())
+
+
 def test_social_piggy_assigns_throwers_and_middle(pets):
     pets._pets = [_fake_pet(pets) for _ in range(3)]
     piggy = pets._pets[1]
