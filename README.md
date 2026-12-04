@@ -176,14 +176,26 @@ Kinito can call small companion pets onto your desktop — mini versions of Kini
 
 All pet preferences are saved in `userMedia/settings.json`.
 
-### Easter eggs (intentional behavior)
+<details>
+<summary><h3 style="display: inline;">Easter eggs (intentional behavior)</h3> (spoiler warning — click to expand)</summary>
 
 Some choices trigger **KinitoPET-style surprises** — not bugs:
 
-- **Declining a poem** (**No**) or **declining a secret image** (**Not now**) can cause certain intended things to happen. It needs `pyautogui` installed.
-- **Window Play** (Settings, on by default): Kinito may rarely reach out with a hand sprite, grab a window edge, and slide it (or sometimes minimize it). Windows stay on the virtual desktop so they remain reachable. While he is dragging, you can take over the window yourself — he lets go and does not keep pulling. Turn **Window Play** off in Settings if you prefer a quieter desktop.
-
 <details>
+<summary><strong>Declining a poem or secret image</strong> (spoiler warning — click to expand)</summary>
+
+**Declining a poem** (**No**) or **declining a secret image** (**Not now**) can cause certain intended things to happen. It needs `pyautogui` installed.
+
+</details>
+
+<details style="margin-bottom: 0;">
+<summary><strong>Window Play</strong> (spoiler warning — click to expand)</summary>
+
+**Window Play** (Settings, on by default): Kinito may rarely reach out with a hand sprite, grab a window edge, and slide it (or sometimes minimize it). Windows stay on the virtual desktop so they remain reachable. While he is dragging, you can take over the window yourself — he lets go and does not keep pulling. Turn **Window Play** off in Settings if you prefer a quieter desktop.
+
+</details>
+
+<details style="margin-top: 0;">
 <summary><strong>Terminal</strong> (spoiler warning — click to expand)</summary>
 
 Very rarely, a small window that looks like `C:\Windows\system32\cmd.exe` pops up and starts typing creepy-looking commands by itself — things like copying your "soul", watching your screen, or refusing to let you go.
@@ -191,6 +203,8 @@ Very rarely, a small window that looks like `C:\Windows\system32\cmd.exe` pops u
 **Nothing bad can happen.** The window is pure theater: it displays scripted text only. No commands are executed, no files are read or deleted, nothing is sent anywhere. It closes on its own after a few seconds, and you can close it at any time via its X button.
 
 Toggle it under **Settings → Turn On/Off → Terminal** (on by default). If you want a peek at the possible fake commands before they surprise you, they all live in [`content/terminal_scripts.py`](content/terminal_scripts.py).
+
+</details>
 
 </details>
 
@@ -375,7 +389,7 @@ This project is released under the **[MIT License](LICENSE)** — free to use, m
 | **Sprites / images** | Some assets from [The Spriters Resource — KinitoPET](https://www.spriters-resource.com/pc_computer/kinitopet/) |
 | **Pixel art emojis** | [Kuteken Pixel Art Emoji](https://kuteken.itch.io/pixel-art-emoji) (CC0) |
 | **Snake eat sound** | `crunch.wav` from [clear-code-projects/Snake](https://github.com/clear-code-projects/Snake) |
-| **AI-assisted development** | Parts of this codebase were written and refactored with **[Cursor](https://cursor.com)** (AI-assisted IDE) |
+| **AI-assisted development** | Parts of this codebase were written, refactored, debugged, and tested with **[Cursor](https://cursor.com)** (AI-assisted IDE) and **[Devin](https://devin.ai)** by **Cognition** (AI software engineering assistant) |
 
 This is a **fan-made** desktop assistant. It is not an official KinitoPET product and is not affiliated with the game's developers or publishers.
 
