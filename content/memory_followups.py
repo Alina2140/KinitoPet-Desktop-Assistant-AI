@@ -7,7 +7,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 from content.memory_keys import MULTI_VALUE_FACT_KEYS
-from kinito.memory.questions import SAVE_AS_NOTE, MemoryQuestion, save_as_verify, verify_fact_key
+from kinito.memory.questions import (
+    SAVE_AS_NOTE,
+    MemoryQuestion,
+    normalize_memory_question_ui,
+    save_as_verify,
+    verify_fact_key,
+)
 from kinito.memory.store import MemoryStore
 
 UIKind = Literal["textbox", "yes_no"]
@@ -500,13 +506,13 @@ def pick_template_followup(memory: MemoryStore) -> MemoryQuestion | None:
         if not question:
             continue
         candidates.append(
-            MemoryQuestion(
+            normalize_memory_question_ui(MemoryQuestion(
                 question=question,
                 ui=followup.ui,
                 topic=followup.topic,
                 save_as=followup.save_as,
                 context_value=context_value if is_verify else None,
-            )
+            ))
         )
 
     if not candidates:

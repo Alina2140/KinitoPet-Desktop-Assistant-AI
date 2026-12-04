@@ -10,21 +10,11 @@ from typing import Any
 from content import llm_prompts as prompts
 from content.memory_followups import pick_template_followup
 from kinito.llm.ollama_client import OllamaClient, OllamaUnavailableError
-from kinito.memory.questions import SAVE_AS_NOTE, MemoryQuestion
+from kinito.memory.questions import SAVE_AS_NOTE, MemoryQuestion, coerce_question_ui
 from kinito.memory.store import MemoryStore
 
 _JSON_BLOCK_RE = re.compile(r"\{[\s\S]*\}")
-_VALID_UI = frozenset({"textbox", "yes_no"})
 _ASKED_TOPICS_PROMPT_LIMIT = 40
-_OPEN_STARTERS = re.compile(
-    r"^(what|which|where|when|how|why|who|if|tell me|describe|name)\b",
-    re.IGNORECASE,
-)
-_YES_NO_STARTERS = re.compile(
-    r"^(is|are|am|do|does|did|have|has|had|can|could|will|would|should|"
-    r"may|might|was|were|aren't|isn't|don't|doesn't)\b",
-    re.IGNORECASE,
-)
 _TOPIC_STOPWORDS = frozenset(
     {
         "a",
@@ -89,25 +79,6 @@ def parse_question_plan(raw: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
-
-
-def coerce_question_ui(question: str, ui: str) -> str:
-    """Force textbox when the question cannot sensibly be answered yes/no."""
-    requested = ui.strip().lower() if ui else "textbox"
-    if requested not in _VALID_UI:
-        requested = "textbox"
-
-    lower = question.strip().lower()
-    if "would you rather" in lower or "would you prefer" in lower:
-        return "textbox"
-    if _OPEN_STARTERS.match(lower):
-        return "textbox"
-    # A-or-B choice questions need a typed answer, not Yes/No.
-    if " or " in lower:
-        return "textbox"
-    if requested == "yes_no" and _YES_NO_STARTERS.match(lower) and "rather" not in lower:
-        return "yes_no"
-    return "textbox"
 
 
 def _topic_from_question(question: str) -> str:

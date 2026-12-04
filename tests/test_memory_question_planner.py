@@ -62,6 +62,14 @@ def test_normalize_question_plan_forces_note_save_as():
         ("Is your favorite color still black?", "yes_no", "yes_no"),
         ("Do you have any plans tonight?", "yes_no", "yes_no"),
         ("Tea or coffee this afternoon?", "yes_no", "textbox"),
+        ("How is Mae doing today?", "yes_no", "textbox"),
+        ("Do you like tea? What's your favorite kind?", "yes_no", "textbox"),
+        ("Could you tell me how Mae is doing today?", "yes_no", "textbox"),
+        ("I bet Mae is nearby right now. Am I right?", "yes_no", "yes_no"),
+        ("Quick check: do you still like tea?", "yes_no", "yes_no"),
+        ("Just checking — still into Drawing?", "yes_no", "yes_no"),
+        ("You like Pizza! Do you cook it yourself?", "yes_no", "yes_no"),
+        ("Is Mae nearby?", "textbox", "textbox"),
     ],
 )
 def test_coerce_question_ui(question, requested_ui, expected_ui):

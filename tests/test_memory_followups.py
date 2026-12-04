@@ -18,6 +18,35 @@ def store(memory_dir):
     return MemoryStore(directory=memory_dir)
 
 
+@pytest.mark.parametrize("topic,index,expected_ui", [
+    ("pet_company", 0, "yes_no"),
+    ("pet_company", 1, "yes_no"),
+    ("pet_company", 2, "textbox"),
+    ("bedtime_check", 2, "textbox"),
+    ("mood_followup", 2, "textbox"),
+    ("cooks_favorite_food", 0, "yes_no"),
+    ("cooks_favorite_food", 2, "textbox"),
+    ("verify_hobby", 2, "yes_no"),
+    ("verify_job", 0, "yes_no"),
+])
+def test_followup_ui_matches_selected_template(store, monkeypatch, topic, index, expected_ui):
+    from content import memory_followups
+
+    followup = next(item for item in memory_followups.MEMORY_FOLLOWUPS if item.topic == topic)
+    values = {"pets": "Mae", "bedtime": "23:00", "mood_today": "good",
+              "favorite_food": "Pizza", "hobbies": "Drawing", "job": "programmer"}
+    store.set_fact(followup.requires_fact, values[followup.requires_fact])
+    monkeypatch.setattr(memory_followups, "MEMORY_FOLLOWUPS", (followup,))
+    monkeypatch.setattr(memory_followups.random, "choice", lambda items: items[min(index, len(items) - 1)])
+    spec = pick_template_followup(store)
+    assert spec is not None
+    assert spec.ui == expected_ui
+    assert spec.topic == topic
+    assert spec.save_as == followup.save_as
+    if topic == "pet_company" and index == 2:
+        assert spec.question == "How is Mae doing today?"
+
+
 def test_pick_template_followup_requires_fact(store):
     store.set_fact("user_names", "Alex")
     spec = pick_template_followup(store)

@@ -9,7 +9,12 @@ from content import dialogue as dlg
 from content.memory_followups import FACT_UPDATE_PROMPTS
 from content.memory_keys import ALLOWED_FACT_KEYS, MULTI_VALUE_FACT_KEYS, PROTECTED_FACT_KEYS
 from kinito.memory.fact_values import is_placeholder_fact_answer, split_fact_values
-from kinito.memory.questions import SAVE_AS_NOTE, MemoryQuestion, verify_fact_key
+from kinito.memory.questions import (
+    SAVE_AS_NOTE,
+    MemoryQuestion,
+    normalize_memory_question_ui,
+    verify_fact_key,
+)
 from kinito.memory.store import MemoryStore
 from kinito.window_icon import apply_window_icon
 
@@ -401,6 +406,7 @@ class MemoryMixin:
 
     def ask_memory_question(self, spec: MemoryQuestion) -> None:
         """Speak an interactive memory question with textbox or yes/no UI."""
+        spec = normalize_memory_question_ui(spec)
         self._pending_memory_question = spec
         self.speak(spec.question, 45, True, skip_ai=True)
 

@@ -43,6 +43,30 @@ def test_ask_memory_question_sets_pending_and_speaks(app):
     app.speak.assert_called_once_with("Do you like tea?", 45, True, skip_ai=True)
 
 
+def test_open_memory_question_cannot_offer_yes_no_and_saves_typed_answer(app):
+    original = MemoryQuestion("How is Mae doing today?", "yes_no", "pet_company")
+    app.ask_memory_question(original)
+    pending = app._pending_memory_question
+    assert pending.ui == "textbox"
+    assert pending.question == original.question
+    assert pending.topic == original.topic
+    assert original.ui == "yes_no"
+    app._handle_memory_question_response("Mae is doing great!")
+    assert app._pending_memory_question is None
+    assert "Mae is doing great!" in app._memory.snapshot()["notes"][0]["text"]
+
+
+def test_verification_ui_and_context_are_preserved(app):
+    original = MemoryQuestion(
+        "Still into scary movies or games?", "yes_no", "verify_likes_horror",
+        save_as="verify:likes_horror", context_value="yes",
+    )
+    app.ask_memory_question(original)
+    assert app._pending_memory_question is original
+    assert app._pending_memory_question.ui == "yes_no"
+    assert app._pending_memory_question.context_value == "yes"
+
+
 def test_handle_memory_question_response_saves_note(app):
     spec = MemoryQuestion("Do you cook?", "yes_no", "cooks_food")
     app._pending_memory_question = spec
