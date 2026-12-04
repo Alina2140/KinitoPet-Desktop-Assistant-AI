@@ -47,6 +47,23 @@ def test_timer_expiry_preserves_active_chat_and_speech(programs):
     assert programs._chat_mode and programs._chat_generating and programs.talking
 
 
+@pytest.mark.parametrize("method,starter,in_focus", [
+    ("set_reminder", "_start_reminder", False),
+    ("adjust_reminder", "_start_reminder", False),
+    ("set_focus_timer", "_start_focus_timer", True),
+    ("adjust_focus_timer", "_start_focus_timer", True),
+])
+def test_timer_confirmations_show_speech_bubble(programs, method, starter, in_focus):
+    programs._focus_mode = in_focus
+    with patch.object(programs, starter) as start:
+        getattr(programs, method)("5")
+    start.assert_called_once_with(300)
+    programs.speak.assert_called_once()
+    assert programs.speak.call_args.kwargs.get("show_bubble", True) is True
+    if in_focus:
+        assert programs.speak.call_args.kwargs["allow_in_focus"] is True
+
+
 def test_set_reminder_invalid_input(programs):
     programs.set_reminder("no digits here")
     programs.speak.assert_called_once()

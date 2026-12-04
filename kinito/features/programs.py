@@ -434,7 +434,6 @@ class ProgramsMixin:
         self._start_focus_timer(parsed)
         self.speak(
             dlg.pick_line(dlg.FOCUS_TIMER_SET_LINES),
-            show_bubble=False,
             allow_in_focus=True,
             skip_ai=True,
         )
@@ -456,7 +455,6 @@ class ProgramsMixin:
         self._start_focus_timer(parsed)
         self.speak(
             dlg.pick_line(dlg.FOCUS_TIMER_ADJUSTED_LINES),
-            show_bubble=False,
             allow_in_focus=True,
             skip_ai=True,
         )
@@ -739,7 +737,7 @@ class ProgramsMixin:
             return
 
         self._start_reminder(parsed)
-        self.speak(dlg.pick_line(dlg.REMINDER_SET_LINES), show_bubble=False)
+        self.speak(dlg.pick_line(dlg.REMINDER_SET_LINES))
 
     def adjust_reminder(self, duration):
         """Replace the running reminder with a new duration."""
@@ -749,7 +747,7 @@ class ProgramsMixin:
             return
 
         self._start_reminder(parsed)
-        self.speak(dlg.pick_line(dlg.REMINDER_ADJUSTED_LINES), show_bubble=False)
+        self.speak(dlg.pick_line(dlg.REMINDER_ADJUSTED_LINES))
 
     def _fire_reminder(self):
         """Play the timer sound and speak the reminder-done line."""
