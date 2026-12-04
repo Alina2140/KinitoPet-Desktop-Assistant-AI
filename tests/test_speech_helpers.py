@@ -994,7 +994,8 @@ def test_raise_active_speech_bubble_uses_keep_on_top(speech):
     speech._keep_assistant_on_top.assert_called_once()
 
 
-def test_reveal_speech_bubble_prepaints_off_screen(speech):
+@pytest.fixture
+def staged_speech(speech):
     speech._has_active_speech_bubble = MagicMock(return_value=True)
     speech._speech_bubble_ready = False
     speech._sync_kinito_screen_position = MagicMock()
@@ -1005,9 +1006,13 @@ def test_reveal_speech_bubble_prepaints_off_screen(speech):
     speech._raise_active_speech_bubble = MagicMock()
     speech._raise_screen_effect_overlays = MagicMock()
     speech.root = MagicMock()
-    bubble = MagicMock()
-    speech.speech_bubble = bubble
+    speech.speech_bubble = MagicMock()
+    return speech
 
+
+def test_reveal_speech_bubble_prepaints_off_screen(staged_speech):
+    speech = staged_speech
+    bubble = speech.speech_bubble
     speech._reveal_speech_bubble()
 
     assert bubble.geometry.call_count >= 1
@@ -1015,6 +1020,13 @@ def test_reveal_speech_bubble_prepaints_off_screen(speech):
     bubble.deiconify.assert_called_once()
     # Prefer update_idletasks over update() to avoid nested event-loop freezes.
     assert bubble.update_idletasks.call_count >= 1
+    bubble.update.assert_not_called()
+    assert speech._speech_bubble_ready is False
+    assert not any(call.args == ("-alpha", 1.0) for call in bubble.attributes.call_args_list)
+    speech._focus_bubble_entry.assert_not_called()
+    delay, finish = speech.root.after.call_args.args
+    assert delay == speech.BUBBLE_PAINT_SETTLE_MS
+    finish()
     assert speech._speech_bubble_ready is True
     assert speech._fit_speech_bubble_to_content.call_count >= 2
     speech.position_speech_bubble.assert_called_once_with(force=True)
@@ -1023,6 +1035,68 @@ def test_reveal_speech_bubble_prepaints_off_screen(speech):
     speech._raise_screen_effect_overlays.assert_called_once()
     speech._focus_bubble_entry.assert_called_once_with(force=True)
     speech._raise_active_speech_bubble.assert_called_once()
+
+
+def test_pending_paint_does_not_restart_reveal(staged_speech):
+    speech = staged_speech
+    speech._reveal_speech_bubble()
+    finish = speech.root.after.call_args.args[1]
+    speech._reveal_speech_bubble()
+    speech.root.after.assert_called_once()
+    speech.speech_bubble.deiconify.assert_called_once()
+    finish()
+    speech.speech_bubble.attributes.reset_mock()
+    finish()
+    speech.speech_bubble.attributes.assert_not_called()
+    speech._focus_bubble_entry.assert_called_once_with(force=True)
+
+
+def test_stale_paint_cannot_reveal_replacement_bubble(staged_speech):
+    speech = staged_speech
+    speech._reveal_speech_bubble()
+    old = speech.speech_bubble
+    finish = speech.root.after.call_args.args[1]
+    replacement = MagicMock()
+    speech.speech_bubble = replacement
+    speech._speech_bubble_paint_pending = replacement
+    speech._speech_bubble_paint_timer = "replacement-timer"
+    old.attributes.reset_mock()
+    finish()
+    old.attributes.assert_not_called()
+    replacement.attributes.assert_not_called()
+    assert speech._speech_bubble_paint_pending is replacement
+    assert speech._speech_bubble_paint_timer == "replacement-timer"
+    assert speech._speech_bubble_ready is False
+    speech._focus_bubble_entry.assert_not_called()
+
+
+def test_closing_bubble_cancels_pending_paint(staged_speech):
+    speech = staged_speech
+    speech._reveal_speech_bubble()
+    timer = speech._speech_bubble_paint_timer
+    finish = speech.root.after.call_args.args[1]
+    speech._close_speech_bubble_impl(stop_tts=False)
+    speech.root.after_cancel.assert_any_call(timer)
+    assert speech._speech_bubble_paint_timer is None
+    assert speech._speech_bubble_paint_pending is None
+    speech.speech_bubble.attributes.reset_mock()
+    finish()
+    speech.speech_bubble.attributes.assert_not_called()
+    assert speech._speech_bubble_ready is False
+
+
+def test_failed_paint_retries_without_leaving_pending_state(staged_speech):
+    import tkinter as tk
+
+    speech = staged_speech
+    speech._reveal_speech_bubble()
+    finish = speech.root.after.call_args.args[1]
+    speech.speech_bubble.update_idletasks.side_effect = tk.TclError("paint failed")
+    finish()
+    assert speech._speech_bubble_ready is False
+    assert speech._speech_bubble_paint_pending is None
+    speech.root.after.assert_called_with(speech.BUBBLE_REVEAL_RETRY_MS, speech._reveal_speech_bubble)
+    speech._focus_bubble_entry.assert_not_called()
 
 
 def test_reveal_speech_bubble_skips_offscreen_when_already_ready(speech):

@@ -31,7 +31,7 @@ from kinito.bubble_ui import (
     outline_canvas_pad,
 )
 from kinito.settings_store import TEXT_SIZE_DEFAULT, clamp_text_size
-from kinito.tk_timers import schedule_after
+from kinito.tk_timers import cancel_after, schedule_after
 from kinito.tts_text import normalize_text_for_tts
 
 
@@ -145,6 +145,7 @@ class SpeechMixin:
     BUBBLE_CLOSE_BUFFER_MS = 1500
     RESPONSE_TIMEOUT_MS = 120_000
     BUBBLE_REVEAL_DELAY_MS = 100
+    BUBBLE_PAINT_SETTLE_MS = 16
     BUBBLE_OFF_SCREEN_GEOMETRY = "-10000-10000"
     BRIEF_ACK_DISPLAY_MS = 2000
     POEM_READ_MS_MIN = 2000
@@ -1646,6 +1647,8 @@ class SpeechMixin:
 
     def _close_speech_bubble_impl(self, *, stop_tts: bool = True, clear_pending: bool = True):
         """Destroy the speech bubble without chat-mode teardown."""
+        cancel_after(self.root, self, "_speech_bubble_paint_timer")
+        self._speech_bubble_paint_pending = None
         self._cancel_bubble_close_timer()
         self._response_timeout_generation = getattr(self, "_response_timeout_generation", 0) + 1
         self._cancel_response_timeout_timer()
@@ -1719,6 +1722,8 @@ class SpeechMixin:
             self.position_speech_bubble(force=True)
             return
         bubble = self.speech_bubble
+        if getattr(self, "_speech_bubble_paint_pending", None) is bubble:
+            return
         attempts = getattr(bubble, "_reveal_attempts", 0)
         attempts = attempts + 1 if isinstance(attempts, int) else 1
         bubble._reveal_attempts = attempts
@@ -1745,27 +1750,51 @@ class SpeechMixin:
             width, height = self._bubble_screen_size()
             bubble.geometry(f"{width}x{height}{self.BUBBLE_OFF_SCREEN_GEOMETRY}")
             bubble.update_idletasks()
-            self._speech_bubble_ready = True
             self._speech_bubble_last_pos = None
             self.position_speech_bubble(force=True)
             bubble.update_idletasks()
-            try:
-                bubble.attributes("-alpha", 1.0)
-            except tk.TclError:
-                pass
-            bubble.lift()
+            self._speech_bubble_paint_pending = bubble
+            schedule_after(
+                self.root, self, "_speech_bubble_paint_timer", self.BUBBLE_PAINT_SETTLE_MS,
+                lambda: self._finish_speech_bubble_reveal(bubble),
+            )
         except tk.TclError:
             # Dead widgets need no retry; transient layout failures do.
+            self._speech_bubble_paint_pending = None
             self._speech_bubble_ready = False
             if self._has_active_speech_bubble():
                 self._retry_speech_bubble_reveal(attempts)
             return
         except Exception as exc:
+            self._speech_bubble_paint_pending = None
             self._speech_bubble_ready = False
             print(
                 f"Warning: speech bubble reveal failed (attempt {attempts}): {exc!r}",
                 flush=True,
             )
+            self._retry_speech_bubble_reveal(attempts)
+            return
+
+    def _finish_speech_bubble_reveal(self, bubble):
+        if (getattr(self, "speech_bubble", None) is not bubble
+                or getattr(self, "_speech_bubble_paint_pending", None) is not bubble):
+            return
+        self._speech_bubble_paint_timer = None
+        self._speech_bubble_paint_pending = None
+        if not self._has_active_speech_bubble():
+            return
+        try:
+            bubble.update_idletasks()
+            try:
+                bubble.attributes("-alpha", 1.0)
+            except tk.TclError:
+                pass
+            self._speech_bubble_ready = True
+            bubble.lift()
+        except Exception as exc:
+            self._speech_bubble_ready = False
+            attempts = getattr(bubble, "_reveal_attempts", 1)
+            print(f"Warning: speech bubble paint failed ({exc!r})", flush=True)
             self._retry_speech_bubble_reveal(attempts)
             return
         if hasattr(self, "_raise_screen_effect_overlays"):
@@ -1793,6 +1822,8 @@ class SpeechMixin:
         An unrevealed bubble stays at alpha=0 — an invisible topmost window
         that still swallows clicks. Better to drop it than to keep a ghost.
         """
+        cancel_after(self.root, self, "_speech_bubble_paint_timer")
+        self._speech_bubble_paint_pending = None
         bubble = getattr(self, "speech_bubble", None)
         try:
             if bubble is not None and bubble.winfo_exists():
