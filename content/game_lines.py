@@ -740,7 +740,7 @@ GAME_PLAY_AGAIN_BY_MOOD: dict[str, list[str]] = {
     "happy": ["Again again AGAIN?!"],
     "bored": ["Another round? It's the only entertainment here."],
     "tired": ["One more...? A slow round...?"],
-    "annoyed": ["Again? Fine. But I'm watching you."],
+    "annoyed": ["Do we have to play another round..?"],
     "sad": ["Play again? Please? I don't want it to end..."],
     "angry": ["REMATCH! You owe me that much!"],
 }
