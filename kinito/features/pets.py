@@ -125,7 +125,7 @@ class MiniPet:
     BLINK_INTERVAL_SECONDS = (10, 30)
     LOOK_RADIUS_PX = 160.0
     LOOK_DEADZONE_PX = 16.0
-    LOOK_INTERVAL_SECONDS = (3.0, 7.0)
+    LOOK_INTERVAL_SECONDS = (10.0, 60.0)
     LOOK_HOLD_SECONDS = (1.0, 2.5)
 
     def __init__(self, app, sprite: dict, photos: dict):
