@@ -14,6 +14,7 @@ from datetime import datetime
 from tkinter import Button, Frame, Label, Scrollbar, Toplevel, filedialog, messagebox, simpledialog
 
 from PIL import Image, ImageDraw, ImageTk
+from PIL.PngImagePlugin import PngInfo
 
 from content import dialogue as dlg
 from content import llm_prompts as prompts
@@ -27,6 +28,16 @@ from kinito.tk_toplevels import (
     schedule_assistant_position_restore,
 )
 from kinito.window_icon import apply_window_icon
+
+_PAINT_SUBJECT_PREFIXES = {
+    "me": "kinito",
+    "best_friend": "best_friend",
+    "happiness": "happiness",
+    "sadness": "sadness",
+    "us": "the_two_of_us",
+    "fear": "biggest_fear",
+}
+_PAINT_SUBJECT_METADATA = "kinito_paint_subject"
 
 # Win95-ish palette (two rows).
 _PALETTE = (
@@ -816,10 +827,15 @@ class PaintWindow:
         """Write the current painting to userMedia/paintings and speak a save line."""
         ensure_user_media_directories()
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        name = f"paint_{stamp}.png"
+        subject_id = (self._subject or {}).get("id")
+        prefix = _PAINT_SUBJECT_PREFIXES.get(subject_id, "paint")
+        metadata = PngInfo()
+        if subject_id in _PAINT_SUBJECT_PREFIXES:
+            metadata.add_text(_PAINT_SUBJECT_METADATA, subject_id)
+        name = f"{prefix}_{stamp}.png"
         path = os.path.join(paintings_directory, name)
         try:
-            self._image.save(path, format="PNG")
+            self._image.save(path, format="PNG", pnginfo=metadata)
         except OSError:
             return None
         self._saved_name = name
@@ -1020,7 +1036,7 @@ class PaintMixin:
             return
 
         width, height = 420, 380
-        window = Toplevel(self.root)
+        window = create_staged_toplevel(self.root)
         self._paint_gallery_window = window
         window.title("My Paintings")
         apply_window_icon(window)
@@ -1061,7 +1077,9 @@ class PaintMixin:
 
         for index, path in enumerate(paths):
             row, col = divmod(index, _GALLERY_COLS)
-            cell = Frame(grid, bg=_UI_BG, bd=1, relief=tk.RAISED, padx=4, pady=4)
+            cell = Frame(grid, bg=_UI_BG, bd=1, relief=tk.RAISED, padx=4, pady=4,
+                         cursor="hand2")
+            cell.bind("<Button-1>", lambda _event, p=path: self._open_painting_detail(p))
             cell.grid(row=row, column=col, padx=6, pady=6, sticky="n")
             photo = _thumbnail_photo(path)
             name = os.path.basename(path)
@@ -1085,14 +1103,17 @@ class PaintMixin:
                     height=4,
                     command=lambda p=path: self._open_painting_detail(p),
                 ).pack()
-            Label(
+            name_label = Label(
                 cell,
                 text=name,
                 bg=_UI_BG,
                 wraplength=_THUMB_SIZE[0] + 8,
                 font=("TkDefaultFont", 7),
                 justify="center",
-            ).pack(pady=(4, 0))
+                cursor="hand2",
+            )
+            name_label.pack(pady=(4, 0))
+            name_label.bind("<Button-1>", lambda _event, p=path: self._open_painting_detail(p))
 
         window._thumb_photos = photos
 
@@ -1110,6 +1131,8 @@ class PaintMixin:
                 pass
 
         window.protocol("WM_DELETE_WINDOW", on_close)
+        window.update_idletasks()
+        reveal_staged_toplevel(window)
 
     def _open_painting_detail(self, path: str) -> None:
         """Show a large preview with download, rename, and delete actions."""
@@ -1134,7 +1157,7 @@ class PaintMixin:
         name = os.path.basename(path)
         max_w, max_h = 520, 390
 
-        window = Toplevel(self.root)
+        window = create_staged_toplevel(self.root)
         self._paint_detail_window = window
         window.title(name)
         apply_window_icon(window)
@@ -1246,7 +1269,8 @@ class PaintMixin:
             except tk.TclError:
                 pass
             # Rebuild gallery so renames show up in the thumbnails list.
-            self._show_paint_gallery()
+            if state["path"] != path:
+                self._show_paint_gallery()
 
         Button(buttons, text="Download", command=download, width=10).pack(
             side=tk.LEFT, padx=4
@@ -1269,6 +1293,8 @@ class PaintMixin:
         height = int(img.height * scale) + title_label.winfo_reqheight() + buttons.winfo_reqheight() + 42
         center_toplevel(self, window, width, height)
         window.protocol("WM_DELETE_WINDOW", close_detail)
+        window.update_idletasks()
+        reveal_staged_toplevel(window)
 
     def maybe_trigger_paint_recall(self) -> bool:
         """Roll for a random saved-painting popup with commentary."""
@@ -1304,6 +1330,32 @@ class PaintMixin:
         self.root.after(0, self._start_paint_recall)
         return True
 
+    def _available_paint_request_subjects(self) -> list[tuple[str, str, int]]:
+        completed = set()
+        for path in list_image_files(paintings_directory):
+            if not path.lower().endswith(".png"):
+                continue
+            try:
+                with Image.open(path) as image:
+                    subject_id = image.info.get(_PAINT_SUBJECT_METADATA)
+            except (OSError, ValueError):
+                continue
+            if subject_id in _PAINT_SUBJECT_PREFIXES:
+                completed.add(subject_id)
+                continue
+            stem = os.path.splitext(os.path.basename(path))[0]
+            for subject_id, prefix in _PAINT_SUBJECT_PREFIXES.items():
+                if not stem.startswith(f"{prefix}_"):
+                    continue
+                stamp = stem[len(prefix) + 1:]
+                try:
+                    parsed = datetime.strptime(stamp, "%Y%m%d_%H%M%S")
+                except ValueError:
+                    continue
+                if parsed.strftime("%Y%m%d_%H%M%S") == stamp:
+                    completed.add(subject_id)
+        return [subject for subject in self.PAINT_REQUEST_SUBJECTS if subject[0] not in completed]
+
     def maybe_trigger_paint_request(self) -> bool:
         """Roll for Kinito asking the user to draw a specific subject."""
         if not getattr(self, "_paint_requests_enabled", True):
@@ -1334,6 +1386,8 @@ class PaintMixin:
         )("paint_request")
         if random.random() >= request_chance:
             return False
+        if not self._available_paint_request_subjects():
+            return False
         self._last_paint_request_at = time.monotonic()
         self.root.after(0, self._start_paint_request)
         return True
@@ -1344,7 +1398,9 @@ class PaintMixin:
             return
         if not getattr(self, "_paint_requests_enabled", True):
             return
-        subjects = self.PAINT_REQUEST_SUBJECTS
+        subjects = self._available_paint_request_subjects()
+        if not subjects:
+            return
         subject_id, title, _weight = random.choices(
             subjects, weights=[entry[2] for entry in subjects], k=1
         )[0]

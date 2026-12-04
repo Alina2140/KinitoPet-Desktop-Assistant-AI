@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from unittest.mock import MagicMock, patch
 
+import pytest
 from PIL import Image
 
 from content import dialogue as dlg
@@ -13,6 +14,98 @@ from content import paint_lines
 from content.dialog_registry import find_dialog_spec, handle_dialog_response
 from kinito.assets import ensure_user_media_directories
 from kinito.features.paint import PaintMixin, PaintWindow, _hex_to_rgb
+
+
+def test_gallery_and_detail_stay_hidden_until_ready_and_close_keeps_gallery(tmp_path):
+    import tkinter as tk
+
+    from kinito.tk_toplevels import reveal_staged_toplevel
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No display for Tk")
+    try:
+        root.withdraw()
+        path = str(tmp_path / "painting.png")
+        Image.new("RGB", (100, 80), "red").save(path)
+        app = PaintMixin()
+        app.root = root
+        revealed = []
+
+        def reveal(window, **kwargs):
+            assert window.state() == "withdrawn"
+            assert window.winfo_children()
+            assert window.winfo_width() > 1
+            revealed.append(window)
+            reveal_staged_toplevel(window, **kwargs)
+
+        with patch("kinito.features.paint.reveal_staged_toplevel", side_effect=reveal):
+            app._show_paint_gallery([path])
+            gallery = app._paint_gallery_window
+            root.update()
+            for _ in range(2):
+                app._open_painting_detail(path)
+                root.update()
+                detail = app._paint_detail_window
+                with patch.object(app, "_show_paint_gallery") as rebuild:
+                    detail.tk.call(detail.protocol("WM_DELETE_WINDOW"))
+                    root.update()
+                    rebuild.assert_not_called()
+                assert app._paint_gallery_window is gallery
+                assert gallery.winfo_exists()
+                assert app._paint_detail_window is None
+        assert len(revealed) == 3
+    finally:
+        root.destroy()
+
+
+@pytest.mark.parametrize("with_thumbnail", [True, False])
+def test_gallery_entire_tile_opens_correct_painting(tmp_path, with_thumbnail):
+    import tkinter as tk
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("No display for Tk")
+    try:
+        root.withdraw()
+        paths = [str(tmp_path / f"painting_{index}.png") for index in range(2)]
+        for path in paths:
+            Image.new("RGB", (20, 20), "red").save(path)
+        app = PaintMixin()
+        app.root = root
+        app._open_painting_detail = MagicMock()
+        with patch("kinito.features.paint.apply_window_icon"):
+            if with_thumbnail:
+                app._show_paint_gallery(paths)
+            else:
+                with patch("kinito.features.paint._thumbnail_photo", return_value=None):
+                    app._show_paint_gallery(paths)
+        root.update()
+
+        def descendants(widget):
+            for child in widget.winfo_children():
+                yield child
+                yield from descendants(child)
+
+        labels = [widget for widget in descendants(app._paint_gallery_window)
+                  if isinstance(widget, tk.Label) and widget.cget("text") in
+                  {os.path.basename(path) for path in paths}]
+        assert len(labels) == 2
+        for label, path in zip(labels, paths, strict=True):
+            for widget in (label, label.master):
+                app._open_painting_detail.reset_mock()
+                widget.event_generate("<Button-1>", x=1, y=1)
+                root.update()
+                app._open_painting_detail.assert_called_once_with(path)
+            app._open_painting_detail.reset_mock()
+            button = next(widget for widget in label.master.winfo_children()
+                          if isinstance(widget, tk.Button))
+            button.invoke()
+            app._open_painting_detail.assert_called_once_with(path)
+    finally:
+        root.destroy()
 
 
 def test_painting_preview_scales_without_cropping_or_degrading():
@@ -151,6 +244,29 @@ def test_paint_window_save_writes_png(tmp_path, monkeypatch):
     assert window._saved_name in title
     app.speak_paint_line.assert_called()
     assert app.speak_paint_line.call_args.args[0] in paint_lines.PAINT_SAVE_LINES
+
+
+@pytest.mark.parametrize("subject_id,prefix", [
+    (None, "paint"), ("me", "kinito"), ("best_friend", "best_friend"),
+    ("happiness", "happiness"), ("sadness", "sadness"),
+    ("us", "the_two_of_us"), ("fear", "biggest_fear"),
+])
+def test_paint_save_names_requested_subject(tmp_path, monkeypatch, subject_id, prefix):
+    monkeypatch.setattr("kinito.features.paint.paintings_directory", str(tmp_path))
+    monkeypatch.setattr("kinito.features.paint.ensure_user_media_directories", lambda: None)
+    subject = {"id": subject_id, "title": "request"} if subject_id else None
+    window = PaintWindow(MagicMock(), subject=subject)
+    window.window = MagicMock()
+    window._speak_subject_reaction = MagicMock()
+    path = window.save()
+    assert os.path.basename(path).startswith(f"{prefix}_")
+    assert os.path.isfile(path)
+    with Image.open(path) as saved:
+        assert saved.info.get("kinito_paint_subject") == subject_id
+    assert window._saved_name == os.path.basename(path)
+    window.window.title.assert_called_with(f"{window._saved_name} - Paint")
+    if subject_id:
+        window._speak_subject_reaction.assert_called_once_with(path)
 
 
 def test_paint_window_tools_and_stamp():

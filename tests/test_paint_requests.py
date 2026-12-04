@@ -18,7 +18,8 @@ class PaintRequestStub(PaintMixin):
 
 
 @pytest.fixture
-def paint_request():
+def paint_request(tmp_path, monkeypatch):
+    monkeypatch.setattr("kinito.features.paint.paintings_directory", str(tmp_path))
     stub = PaintRequestStub()
     stub.root = MagicMock()
     stub.paused = False
@@ -39,6 +40,59 @@ def paint_request():
     stub._ollama_client = MagicMock()
     stub._ollama_client.is_available.return_value = False
     return stub
+
+
+def test_saved_request_blocks_subject_after_rename_until_last_deleted(paint_request, tmp_path):
+    import os
+
+    window = PaintWindow(paint_request, {"id": "fear", "title": "your biggest fear"})
+    window._speak_subject_reaction = MagicMock()
+    with patch("kinito.features.paint.ensure_user_media_directories"):
+        saved = window.save()
+    renamed = tmp_path / "The Rake.png"
+    os.rename(saved, renamed)
+    assert "fear" not in {s[0] for s in paint_request._available_paint_request_subjects()}
+    duplicate = tmp_path / "another.png"
+    duplicate.write_bytes(renamed.read_bytes())
+    renamed.unlink()
+    assert "fear" not in {s[0] for s in paint_request._available_paint_request_subjects()}
+    duplicate.unlink()
+    assert "fear" in {s[0] for s in paint_request._available_paint_request_subjects()}
+
+
+def test_existing_subject_filenames_are_recognized(paint_request, tmp_path):
+    from PIL import Image
+
+    Image.new("RGB", (2, 2)).save(tmp_path / "best_friend_20261204_123456.png")
+    Image.new("RGB", (2, 2)).save(tmp_path / "happiness_landscape.png")
+    (tmp_path / "biggest_fear_20261204_123456.png").write_bytes(b"broken")
+    available = {s[0] for s in paint_request._available_paint_request_subjects()}
+    assert "best_friend" not in available
+    assert {"happiness", "fear"} <= available
+
+
+def test_all_subjects_saved_prevents_scheduling_and_opening(paint_request):
+    with (
+        patch.object(paint_request, "_available_paint_request_subjects", return_value=[]),
+        patch("kinito.features.paint.random.random", return_value=0.0),
+        patch("kinito.features.paint.PaintWindow") as window,
+    ):
+        assert paint_request.maybe_trigger_paint_request() is False
+        paint_request._start_paint_request()
+    paint_request.root.after.assert_not_called()
+    paint_request.speak_paint_line.assert_not_called()
+    window.assert_not_called()
+    assert paint_request._last_paint_request_at == 0.0
+
+
+def test_start_request_only_selects_available_subjects(paint_request):
+    available = [("fear", "your biggest fear", 1)]
+    with (
+        patch.object(paint_request, "_available_paint_request_subjects", return_value=available),
+        patch("kinito.features.paint.random.choices", return_value=available) as choices,
+    ):
+        paint_request._start_paint_request()
+    choices.assert_called_once_with(available, weights=[1], k=1)
 
 
 def test_maybe_trigger_respects_disabled(paint_request):
