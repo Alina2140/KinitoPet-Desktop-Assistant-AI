@@ -54,6 +54,12 @@ def pets():
     return stub
 
 
+@pytest.fixture(params=[100.0, 1000.0, 1000000.0])
+def pet_clock(request):
+    with patch("kinito.features.pets.time.monotonic", return_value=request.param) as clock:
+        yield clock
+
+
 def _fake_pet(app, sprite_id="jade", *, with_sleep=True):
     photos = {
         key: MagicMock(width=lambda: 60, height=lambda: 50)
@@ -977,25 +983,53 @@ def test_piggy_finishes_current_flight_before_expiry_or_recall(pets, until, land
 
 
 @pytest.mark.parametrize("moving", [True, False])
-def test_mouse_follow_looks_at_distant_cursor_while_moving_or_resting(pets, moving):
+def test_mouse_follow_looks_at_distant_cursor_while_moving_or_resting(pets, pet_clock, moving):
+    now = pet_clock()
     pet = _looking_pet(pets)
     pet.state = "mouse"
-    pet.mouse_until = 2000.0
+    pet.mouse_until = now + 1000.0
     pets._pet_cursor_point = lambda: (30.0, -1000.0)
     pets._pet_clamp_point = lambda x, y: (x, y) if moving else (pet.x, pet.y)
-    pet.tick(1000.0)
+    pet.tick(now)
+    assert pet.blink_until == 0.0
     assert pet.look_direction == "top"
     pet.label.config.assert_called_with(image=pet.photos["look_top"])
 
 
 @pytest.mark.parametrize("waiting", [True, False])
-def test_chasers_watch_the_fleer_instead_of_their_approach_point(pets, waiting):
+def test_chasers_watch_the_fleer_instead_of_their_approach_point(pets, pet_clock, waiting):
+    now = pet_clock()
     pet = _looking_pet(pets)
     fleer = _fake_pet(pets)
     fleer.x, fleer.y = 0.0, -300.0
     pet.social = {"kind": "chase", "partner": fleer, "angle": 0.0,
-                  "until": 2000.0, "start_at": 1100.0 if waiting else 0.0}
-    pet.tick(1000.0)
+                  "until": now + 1000.0, "start_at": now + 100.0 if waiting else 0.0}
+    pet.tick(now)
+    assert pet.blink_until == 0.0
+    assert pet.look_direction == "top"
+    pet.label.config.assert_called_with(image=pet.photos["look_top"])
+
+
+@pytest.mark.parametrize("activity", ["mouse", "chase"])
+def test_targeted_look_is_restored_after_blink(pets, pet_clock, activity):
+    now = pet_clock()
+    pet = _looking_pet(pets)
+    if activity == "mouse":
+        pet.state = "mouse"
+        pet.mouse_until = now + 10.0
+        pets._pet_cursor_point = lambda: (30.0, -1000.0)
+        pets._pet_clamp_point = lambda x, y: (x, y)
+    else:
+        fleer = _fake_pet(pets)
+        fleer.x, fleer.y = 0.0, -300.0
+        pet.social = {"kind": "chase", "partner": fleer, "until": now + 10.0}
+    pet.next_blink_at = now - 1.0
+    pet.tick(now)
+    assert pet.look_direction == "top"
+    pet.label.config.assert_called_with(image=pet.photos["blinkright"])
+    pet_clock.return_value = pet.blink_until + 0.01
+    pet.tick(pet_clock())
+    assert pet.blink_until == 0.0
     assert pet.look_direction == "top"
     pet.label.config.assert_called_with(image=pet.photos["look_top"])
 
