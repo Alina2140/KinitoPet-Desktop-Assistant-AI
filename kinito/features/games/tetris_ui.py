@@ -6,6 +6,12 @@ import tkinter as tk
 from tkinter import Button, Canvas, Frame, Label
 
 from content import game_lines
+from kinito.colors import (
+    RAINBOW_COLOR,
+    brightness,
+    lighten_hex,
+    normalize_hex_color,
+)
 from kinito.features.games.base import open_game_window
 from kinito.features.games.tetris import (
     COLS,
@@ -16,6 +22,7 @@ from kinito.features.games.tetris import (
     hard_drop,
     move,
     new_game,
+    resolve_piece_colors,
     rotate,
     step,
     tick_delay_ms,
@@ -25,9 +32,11 @@ CELL_PX = 24
 PAD = 2
 NEXT_CELL = 18
 BG_COLOR = "#1a1a2e"
+LIGHT_BG_COLOR = lighten_hex(BG_COLOR, 0.15)
 GRID_COLOR = "#16213e"
 DEAD_COLOR = "#94a3b8"
 GUIDE_COLOR = "#36364f"
+DARK_THEME_BRIGHTNESS = 0.25
 
 
 class TetrisGame:
@@ -35,7 +44,8 @@ class TetrisGame:
 
     def __init__(self, app):
         self.app = app
-        self.state = new_game()
+        self.piece_colors = self._resolve_piece_colors()
+        self.state = new_game(piece_colors=self.piece_colors)
         scores = app.game_scores() if hasattr(app, "game_scores") else None
         self.highscore = scores.tetris_highscore() if scores is not None else 0
         self.window = None
@@ -79,7 +89,7 @@ class TetrisGame:
             body,
             width=board_w,
             height=board_h,
-            bg=BG_COLOR,
+            bg=self.bg_color,
             highlightthickness=0,
         )
         self.canvas.pack(side=tk.LEFT, padx=(0, 10), pady=5)
@@ -91,7 +101,7 @@ class TetrisGame:
             side,
             width=4 * NEXT_CELL + PAD * 2,
             height=4 * NEXT_CELL + PAD * 2,
-            bg=BG_COLOR,
+            bg=self.bg_color,
             highlightthickness=0,
         )
         self.next_canvas.pack(anchor=tk.W)
@@ -120,6 +130,21 @@ class TetrisGame:
 
         self._draw()
         self._start_loop()
+
+    def _resolve_piece_colors(self) -> dict:
+        """Return the per-piece palette for the current tetris color theme."""
+        theme_getter = getattr(self.app, "tetris_color", None)
+        theme = normalize_hex_color(
+            theme_getter() if callable(theme_getter) else "rainbow",
+            RAINBOW_COLOR,
+        )
+        # Dark single-color themes need a lighter board so the dark shades stay visible.
+        self.bg_color = (
+            LIGHT_BG_COLOR
+            if theme != RAINBOW_COLOR and brightness(theme) < DARK_THEME_BRIGHTNESS
+            else BG_COLOR
+        )
+        return resolve_piece_colors(theme)
 
     def _toggle_grid(self):
         self.show_grid = self._grid_var.get()
@@ -253,7 +278,8 @@ class TetrisGame:
     def _reset(self):
         """Start a fresh round; keep the persistent highscore."""
         self._stop_loop()
-        self.state = new_game()
+        self.piece_colors = self._resolve_piece_colors()
+        self.state = new_game(piece_colors=self.piece_colors)
         self._announced_game_over = False
         if self.status_label:
             self.status_label.config(text=self._status_text())
@@ -277,7 +303,8 @@ class TetrisGame:
         self.canvas.delete("all")
         width = COLS * CELL_PX + PAD * 2
         height = ROWS * CELL_PX + PAD * 2
-        self.canvas.create_rectangle(0, 0, width, height, fill=BG_COLOR, outline=GRID_COLOR)
+        bg = getattr(self, "bg_color", BG_COLOR)
+        self.canvas.create_rectangle(0, 0, width, height, fill=bg, outline=GRID_COLOR)
         if self.show_grid:
             for x in range(COLS + 1):
                 left = PAD + x * CELL_PX
@@ -299,8 +326,9 @@ class TetrisGame:
                 )
 
         active = self.state["active"]
+        piece_colors = getattr(self, "piece_colors", PIECE_COLORS)
         if active is not None:
-            color = PIECE_COLORS[active["type"]] if alive else DEAD_COLOR
+            color = piece_colors[active["type"]] if alive else DEAD_COLOR
             for x, y in active_cells(self.state):
                 if y < 0:
                     continue
@@ -315,9 +343,10 @@ class TetrisGame:
             return
         self.next_canvas.delete("all")
         size = 4 * NEXT_CELL + PAD * 2
-        self.next_canvas.create_rectangle(0, 0, size, size, fill=BG_COLOR, outline=GRID_COLOR)
+        bg = getattr(self, "bg_color", BG_COLOR)
+        self.next_canvas.create_rectangle(0, 0, size, size, fill=bg, outline=GRID_COLOR)
         piece_type = self.state["next_type"]
-        color = PIECE_COLORS[piece_type]
+        color = getattr(self, "piece_colors", PIECE_COLORS)[piece_type]
         cells = cells_for(piece_type, 0, 0, 0)
         xs = [x for x, _y in cells]
         ys = [y for _x, y in cells]

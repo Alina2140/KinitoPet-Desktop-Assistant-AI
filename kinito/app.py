@@ -407,6 +407,7 @@ class FloatingAssistant(
         self._connect_four_color = self._settings.get_str("connect_four_color")
         self._tic_tac_toe_color = self._settings.get_str("tic_tac_toe_color")
         self._battleships_color = self._settings.get_str("battleships_color")
+        self._tetris_color = self._settings.get_str("tetris_color", "rainbow")
         self._color_settings_window = None
         self._hidden_menu_buttons = self._settings.get_hidden_menu_buttons()
         self._menu_settings_window = None
@@ -591,6 +592,7 @@ class FloatingAssistant(
             connect_four_color=self.connect_four_color(),
             tic_tac_toe_color=self.tic_tac_toe_color(),
             battleships_color=self.battleships_color(),
+            tetris_color=self.tetris_color(),
         )
         store.set_sfx_channel_volumes(
             getattr(self, "_sfx_channel_volumes", {}) or {}

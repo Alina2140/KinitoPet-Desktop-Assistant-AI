@@ -47,6 +47,7 @@ CONNECT_FOUR_COLOR_PRESETS = (
     "#111827",
 )
 TIC_TAC_TOE_COLOR_PRESETS = CONNECT_FOUR_COLOR_PRESETS
+TETRIS_COLOR_PRESETS = CONNECT_FOUR_COLOR_PRESETS
 
 SNAKE_PREVIEW_SEGMENTS = 5
 SNAKE_PREVIEW_CELL = 18
@@ -162,6 +163,19 @@ class ColorSettingsMixin:
         game = getattr(self, "_battleships_game", None)
         if game is not None:
             game.refresh_player_colors()
+        if hasattr(self, "_persist_settings"):
+            self._persist_settings()
+
+    def tetris_color(self) -> str:
+        """Return the chosen theme color for the Tetris pieces."""
+        return normalize_hex_color(
+            getattr(self, "_tetris_color", None),
+            DEFAULT_COLOR_SETTINGS["tetris_color"],
+        )
+
+    def set_tetris_color(self, color: str) -> None:
+        """Store a new Tetris theme color; new games pick it up on the next piece."""
+        self._tetris_color = normalize_hex_color(color, self.tetris_color())
         if hasattr(self, "_persist_settings"):
             self._persist_settings()
 
@@ -286,6 +300,16 @@ class ColorSettingsMixin:
             self.battleships_color,
             self.set_battleships_color,
             DEFAULT_COLOR_SETTINGS["battleships_color"],
+        )
+
+        self._build_color_section(
+            body,
+            "Tetris blocks",
+            self._make_tetris_preview,
+            TETRIS_COLOR_PRESETS,
+            self.tetris_color,
+            self.set_tetris_color,
+            DEFAULT_COLOR_SETTINGS["tetris_color"],
         )
 
         def _on_close():
@@ -454,6 +478,24 @@ class ColorSettingsMixin:
                     bg=UI_BG,
                     fg=mark_color,
                 ).pack(side="left")
+
+        return refresh
+
+    def _make_tetris_preview(self, parent):
+        from kinito.features.games.tetris import PIECE_TYPES, resolve_piece_colors
+
+        canvas = Canvas(parent, width=150, height=28, bg=UI_BG, highlightthickness=0)
+        canvas.pack(anchor="w")
+
+        def refresh():
+            canvas.delete("all")
+            palette = resolve_piece_colors(self.tetris_color())
+            for index, piece_type in enumerate(PIECE_TYPES):
+                canvas.create_rectangle(
+                    index * 20 + 2, 4, index * 20 + 21, 24,
+                    fill=palette[piece_type],
+                    outline="white",
+                )
 
         return refresh
 

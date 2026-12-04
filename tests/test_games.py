@@ -1,6 +1,7 @@
 """Unit tests for mini-game logic."""
 
 import random
+import re
 
 import pytest
 
@@ -1146,6 +1147,60 @@ def test_tetris_step_moves_down():
     y_before = state["active"]["y"]
     assert tetris_step(state) == "ok"
     assert state["active"]["y"] == y_before + 1
+
+
+def test_tetris_resolve_piece_colors_rainbow_is_classic():
+    assert tetris_game.resolve_piece_colors("rainbow") == tetris_game.PIECE_COLORS
+    assert tetris_game.resolve_piece_colors("bogus") == tetris_game.PIECE_COLORS
+
+
+def test_tetris_shaded_palette_has_seven_distinct_shades():
+    palette = tetris_game.resolve_piece_colors("#3b82f6")
+    assert sorted(palette) == sorted(PIECE_TYPES)
+    assert len(set(palette.values())) == len(PIECE_TYPES)
+    for color in palette.values():
+        assert re.fullmatch(r"#[0-9a-f]{6}", color)
+
+
+def test_tetris_dark_theme_uses_lighter_board_background():
+    from kinito.features.games.tetris_ui import (
+        BG_COLOR,
+        LIGHT_BG_COLOR,
+        TetrisGame,
+    )
+
+    class App:
+        def __init__(self, theme):
+            self._theme = theme
+
+        def tetris_color(self):
+            return self._theme
+
+    dark = TetrisGame.__new__(TetrisGame)
+    dark.app = App("#111827")
+    dark._resolve_piece_colors()
+    assert dark.bg_color == LIGHT_BG_COLOR
+
+    bright = TetrisGame.__new__(TetrisGame)
+    bright.app = App("#facc15")
+    bright._resolve_piece_colors()
+    assert bright.bg_color == BG_COLOR
+
+    rainbow = TetrisGame.__new__(TetrisGame)
+    rainbow.app = App("rainbow")
+    rainbow._resolve_piece_colors()
+    assert rainbow.bg_color == BG_COLOR
+
+
+def test_tetris_locked_cells_use_custom_piece_colors():
+    palette = tetris_game.resolve_piece_colors("#ec4899")
+    state = tetris_game.new_game(rng=random.Random(8), piece_colors=palette)
+    state["active"] = {"type": "O", "rotation": 0, "x": 3, "y": ROWS - 2}
+    state["next_type"] = "T"
+    state["bag"] = list(PIECE_TYPES)
+    assert tetris_step(state) == "locked"
+    locked = {cell for row in state["board"] for cell in row if cell is not None}
+    assert locked == {palette["O"]}
 
 
 def test_color_guess_new_round_has_unique_colors():

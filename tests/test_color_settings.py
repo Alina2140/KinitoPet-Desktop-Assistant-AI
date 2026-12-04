@@ -105,6 +105,25 @@ def test_battleships_color_survives_reload(tmp_path):
     assert SettingsStore(directory=str(tmp_path)).get_str("battleships_color") == "#0891b2"
 
 
+def test_tetris_color_defaults_to_rainbow_and_persists():
+    stub = ColorStub()
+    assert stub.tetris_color() == "rainbow"
+    stub.set_tetris_color("#3B82F6")
+    assert stub.tetris_color() == "#3b82f6"
+    stub._persist_settings.assert_called_once()
+    stub.set_tetris_color("invalid")
+    assert stub.tetris_color() == "#3b82f6"
+
+
+def test_tetris_color_survives_reload(tmp_path):
+    from kinito.settings_store import SettingsStore
+
+    store = SettingsStore(directory=str(tmp_path))
+    assert store.get_str("tetris_color") == "rainbow"
+    store.update(tetris_color="#0891b2")
+    assert SettingsStore(directory=str(tmp_path)).get_str("tetris_color") == "#0891b2"
+
+
 def test_invalid_color_keeps_previous_choice():
     stub = ColorStub()
     stub.set_snake_color("#ef4444")

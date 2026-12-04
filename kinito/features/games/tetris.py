@@ -5,6 +5,8 @@ from __future__ import annotations
 import random
 from typing import Literal
 
+from kinito.colors import RAINBOW_COLOR, darken_hex, lighten_hex, normalize_hex_color
+
 COLS = 10
 ROWS = 20
 BASE_DELAY_MS = 500
@@ -76,6 +78,28 @@ PIECE_COLORS: dict[PieceType, str] = {
     "L": "#fb923c",
 }
 
+# Lightness offsets applied to a single-color theme so pieces stay distinct.
+# Negative values darken, positive values lighten the base color.
+_SHADE_STEPS = (-0.40, -0.25, -0.10, 0.10, 0.25, 0.40, 0.55)
+
+
+def shaded_piece_palette(base_color: str) -> dict[PieceType, str]:
+    """Return 7 distinguishable light/dark shades of *base_color*, one per piece."""
+    return {
+        piece_type: (
+            darken_hex(base_color, -amount) if amount < 0 else lighten_hex(base_color, amount)
+        )
+        for piece_type, amount in zip(PIECE_TYPES, _SHADE_STEPS, strict=True)
+    }
+
+
+def resolve_piece_colors(theme: str) -> dict[PieceType, str]:
+    """Map a tetris color theme to a per-piece palette ("rainbow" = classic colors)."""
+    theme = normalize_hex_color(theme, RAINBOW_COLOR)
+    if theme == RAINBOW_COLOR:
+        return dict(PIECE_COLORS)
+    return shaded_piece_palette(theme)
+
 Outcome = Literal["ok", "locked", "dead", "noop"]
 
 
@@ -122,7 +146,7 @@ def _lock_piece(state: dict) -> None:
     active = state["active"]
     if active is None:
         return
-    color = PIECE_COLORS[active["type"]]
+    color = state.get("piece_colors", PIECE_COLORS)[active["type"]]
     board: list[list[str | None]] = state["board"]
     for x, y in cells_for(active["type"], active["rotation"], active["x"], active["y"]):
         if 0 <= y < ROWS and 0 <= x < COLS:
@@ -168,11 +192,15 @@ def _spawn(state: dict) -> bool:
     return True
 
 
-def new_game(rng: random.Random | None = None) -> dict:
+def new_game(
+    rng: random.Random | None = None,
+    piece_colors: dict[PieceType, str] | None = None,
+) -> dict:
     """Create a fresh Tetris game with an active piece and next preview."""
     source = rng or random.Random()
     state: dict = {
         "board": _empty_board(),
+        "piece_colors": dict(piece_colors or PIECE_COLORS),
         "active": None,
         "next_type": "I",
         "bag": [],
