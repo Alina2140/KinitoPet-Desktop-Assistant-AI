@@ -1450,6 +1450,7 @@ def _handle_number_guess(app, response: str) -> None:
         return
 
     app._number_guess_attempts = getattr(app, "_number_guess_attempts", 0) + 1
+    app._number_guess_guesses = getattr(app, "_number_guess_guesses", []) + [guess]
     result = compare_guess(guess, target)
 
     if result == "correct":

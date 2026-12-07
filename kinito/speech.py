@@ -1553,6 +1553,16 @@ class SpeechMixin:
 
     def _add_textbox_row(self, parent, prompt):
         """Add an Entry + close button row for free-text dialog responses."""
+        guesses = getattr(self, "_number_guess_guesses", None)
+        spec = find_dialog_spec(str(prompt))
+        if guesses and spec is not None and spec.marker == dlg.NUMBER_GUESS_MARKER:
+            tk.Label(
+                parent,
+                text="Guessed: " + ", ".join(str(guess) for guess in guesses),
+                font=self._bubble_font(),
+                bg=self.BUBBLE_BG,
+                fg=self.BUBBLE_FG,
+            ).pack(anchor="w", padx=10)
         input_frame = tk.Frame(parent, bg=self.BUBBLE_BG)
         input_frame.pack(ipadx=10, ipady=5, anchor="w")
 

@@ -1,5 +1,5 @@
 import threading
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -120,6 +120,34 @@ def test_user_closing_bubble_cancels_quick_game(speech):
     speech.user_close_speech_bubble()
     assert speech._number_guess_target is None
     speech.close_speech_bubble.assert_called_once()
+
+
+def test_number_guess_guesses_shown_above_entry(speech):
+    from content import dialogue as dlg
+
+    speech._number_guess_guesses = [10, 30]
+    speech._focus_bubble_entry = MagicMock()
+    speech._create_bubble_button = MagicMock(return_value=MagicMock())
+    with patch("kinito.speech.tk") as fake_tk:
+        speech._add_textbox_row(MagicMock(), dlg.NUMBER_GUESS_QUESTION)
+
+    texts = [call.kwargs.get("text") for call in fake_tk.Label.call_args_list]
+    assert "Guessed: 10, 30" in texts
+
+
+def test_number_guess_guesses_label_only_for_number_guess(speech):
+    from content import dialogue as dlg
+
+    speech._number_guess_guesses = [10]
+    speech._focus_bubble_entry = MagicMock()
+    speech._create_bubble_button = MagicMock(return_value=MagicMock())
+    with patch("kinito.speech.tk") as fake_tk:
+        speech._add_textbox_row(MagicMock(), "Something else entirely")
+        speech._number_guess_guesses = []
+        speech._add_textbox_row(MagicMock(), dlg.NUMBER_GUESS_QUESTION)
+
+    texts = [call.kwargs.get("text") for call in fake_tk.Label.call_args_list]
+    assert not any(text and "Guessed:" in text for text in texts)
 
 
 def test_speak_starts_accompaniment_after_interrupt(speech):

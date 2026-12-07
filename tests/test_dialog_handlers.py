@@ -518,6 +518,20 @@ def test_handle_number_guess_correct(mock_app):
     mock_app.start_number_guess.assert_called_once()
 
 
+def test_number_guess_collects_only_valid_guesses(mock_app):
+    mock_app._number_guess_target = 50
+    mock_app._number_guess_attempts = 0
+    mock_app._number_guess_guesses = []
+    spec = find_dialog_spec(dlg.NUMBER_GUESS_QUESTION)
+
+    handle_dialog_response(mock_app, spec, "banana")
+    assert mock_app._number_guess_guesses == []
+
+    handle_dialog_response(mock_app, spec, "10")
+    handle_dialog_response(mock_app, spec, "30")
+    assert mock_app._number_guess_guesses == [10, 30]
+
+
 def test_number_guess_out_of_attempts_offers_retry(mock_app):
     from kinito.features.games.number_guess import MAX_ATTEMPTS
 
