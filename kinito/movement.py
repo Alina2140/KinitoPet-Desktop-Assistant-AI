@@ -1330,9 +1330,18 @@ class MovementMixin:
         pet = random.choice(near)
         from content.pet_lines import pick_pet_reaction_line
 
+        get_mood = getattr(self, "get_mood", None)
+        get_intensity = getattr(self, "get_mood_intensity", None)
         speak = getattr(self, "speak", None)
         if callable(speak):
-            speak(pick_pet_reaction_line(getattr(pet, "name", "")), skip_ai=True)
+            speak(
+                pick_pet_reaction_line(
+                    getattr(pet, "name", ""),
+                    mood=get_mood() if callable(get_mood) else None,
+                    intensity=get_intensity() if callable(get_intensity) else 0.0,
+                ),
+                skip_ai=True,
+            )
         return True
 
     def _begin_mouse_follow_cooldown(self) -> None:
@@ -2316,6 +2325,9 @@ class MovementMixin:
             time.sleep(self._idle_wait_before_next_action())
             return
         if hasattr(self, "maybe_dismiss_pet") and self.maybe_dismiss_pet():
+            time.sleep(self._idle_wait_before_next_action())
+            return
+        if hasattr(self, "maybe_trigger_pet_throw") and self.maybe_trigger_pet_throw():
             time.sleep(self._idle_wait_before_next_action())
             return
         if hasattr(self, "maybe_drift_mood"):

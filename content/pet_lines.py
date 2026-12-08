@@ -1,7 +1,5 @@
 """Lines Kinito says when he notices a mini pet next to him."""
 
-import random
-
 PET_REACTION_LINES = [
     "Oh, hey {name}! Didn't see you down there.",
     "Hi {name}! Keepin' me company?",
@@ -27,6 +25,47 @@ PET_REACTION_LINES = [
 ]
 
 
+PET_REACTION_LINES_BY_MOOD: dict[str, list[str]] = {
+    "happy": [
+        "{name}! Best visitor!",
+        "Hi {name}! Today just got even better!",
+        "{name}! My favorite tiny friend!",
+        "Company! Hi {name}!",
+    ],
+    "bored": [
+        "{name}! Finally, something!",
+        "Oh hey, {name}. Entertain me?",
+        "A visitor! {name}, you just saved me from unending boredom.",
+        "{name}! Perfect timing — I was about to go stir-crazy.",
+    ],
+    "tired": [
+        "Oh... hi {name}. Keep it quiet, okay?",
+        "Hey {name}... nice of you to float by...",
+        "Mmm. {name}. Company? Good.",
+    ],
+    "annoyed": [
+        "Oh. {name}. What now?",
+        "{name}. You're in my bubble.",
+        "Great... {name} again.",
+        "Hmm. Hi {name}. Keep your distance.",
+    ],
+    "sad": [
+        "Oh, {name}. Thanks for staying close.",
+        "{name}... at least someone visits me.",
+        "Hi {name}... please don't wander off.",
+    ],
+    "angry": [
+        "WHAT, {name}?!",
+        "{name}! You're too close!",
+        "Out of my way, {name}!",
+    ],
+    "neutral": [
+        "Oh, hey {name}!",
+        "Hi {name}!",
+    ],
+}
+
+
 PET_THROW_REACTION_LINES = [
     "Again? {name} is a friend, not a desktop frisbee!",
     "I don't remember signing the minis up for flight school...",
@@ -41,6 +80,64 @@ PET_THROW_REACTION_LINES = [
 ]
 
 
-def pick_pet_reaction_line(name: str = "mini") -> str:
-    """Pick a random greeting directed at a nearby pet."""
-    return random.choice(PET_REACTION_LINES).format(name=name or "mini")
+PET_KINITO_THROW_LINES = [
+    "Catch, {name}!",
+    "Time to fly, {name}!",
+    "Wheee! Off you go, {name}!",
+    "Up, up, and away, {name}!",
+    "{name}, you've been selected for the flight program!",
+    "Fetch yourself, {name}!",
+    "Air mail delivery for {name}!",
+    "Boing! Sorry {name}, couldn't resist.",
+]
+
+PET_KINITO_THROW_LINES_BY_MOOD: dict[str, list[str]] = {
+    "happy": [
+        "Catch, {name}! Catch!",
+        "Wanna have some fun? Fly, {name}!",
+        "{name} airways, departing now!",
+        "Go long, {name}!",
+    ],
+    "bored": [
+        "Nothing else to do...",
+        "Entertainment: launch {name}.",
+        "Bored? {name}, you're a frisbee now.",
+        "Catch, {name}! Or don't.",
+    ],
+    "tired": [
+        "Short flight, {name}. Then nap.",
+        "Light toss, {name}... Like a salad.",
+        "Fly {name}...",
+    ],
+    "annoyed": [
+        "Out of my space, {name}!",
+        "Shoo, {name}!",
+        "You hovered too long, {name}. Fly off.",
+    ],
+    "sad": [
+        "Come back after, okay {name}?",
+        "Just a little toss, {name}...",
+        "Don't fly too far, {name}...",
+    ],
+    "angry": [
+        "GET OUT, {name}!",
+        "FLY {name}!",
+        "THAT'S IT!",
+        "Personal space means PERSONAL SPACE, {name}!",
+    ],
+    "neutral": [
+        "Catch, {name}!",
+        "Off you go, {name}!",
+    ],
+}
+
+
+def pick_pet_reaction_line(
+    name: str = "mini", mood: str | None = None, intensity: float = 0.0
+) -> str:
+    """Pick a greeting directed at a nearby pet, mood-tinted when strong."""
+    from content.mood_lines import pick_mood_aware_line
+
+    return pick_mood_aware_line(
+        PET_REACTION_LINES, PET_REACTION_LINES_BY_MOOD, mood, intensity
+    ).format(name=name or "mini")

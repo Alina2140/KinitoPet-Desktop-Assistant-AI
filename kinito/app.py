@@ -445,6 +445,7 @@ class FloatingAssistant(
         self._last_virtual_screen_rect = None
         self._number_guess_target = None
         self._number_guess_attempts = 0
+        self._number_guess_guesses = []
         self._available_voices = self._load_available_voices()
         self._init_llm()
         self._init_mood()

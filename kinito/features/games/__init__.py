@@ -146,6 +146,7 @@ class GamesMixin:
         """Clear in-bubble game state when leaving or switching games."""
         self._number_guess_target = None
         self._number_guess_attempts = 0
+        self._number_guess_guesses = []
         self._trivia_current = None
         self._trivia_round = 0
         self._trivia_used = set()
@@ -182,6 +183,7 @@ class GamesMixin:
             self.note_user_attention()
         self._number_guess_target = new_secret_number()
         self._number_guess_attempts = 0
+        self._number_guess_guesses = []
         self.speak(dlg.NUMBER_GUESS_QUESTION, 45, True)
 
     def start_memory(self):

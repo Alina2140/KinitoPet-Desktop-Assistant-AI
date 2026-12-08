@@ -171,6 +171,7 @@ class MiniPet:
         self.mouse_until = 0.0
         self.idle_until = 0.0
         self.away_since: float | None = None
+        self.near_since: float | None = time.monotonic()
         self.rest_until = 0.0
         self.hop_until = 0.0
         self.hurry_until = 0.0
@@ -650,8 +651,11 @@ class MiniPet:
                 self.state = PET_STATE_FOLLOW
                 self.target = None
                 self.social = None
+            self.near_since = None
         else:
             self.away_since = None
+            if self.near_since is None:
+                self.near_since = now
 
         if self.social is not None:
             prev_state = self.state
@@ -1233,6 +1237,14 @@ class PetsMixin:
     PET_SPAWN_COOLDOWN_SECONDS = 240
     PET_DISMISS_CHANCE = 1 / 600
     PET_DISMISS_COOLDOWN_SECONDS = 300
+    PET_KINITO_THROW_CHANCE = 1 / 300
+    PET_KINITO_THROW_COOLDOWN_SECONDS = 240
+    PET_KINITO_THROW_NEAR_SECONDS = 8.0
+    PET_KINITO_THROW_REACH_PX = 260.0
+    PET_KINITO_THROW_LINE_CHANCE = 0.7
+    PET_KINITO_THROW_STANDOFF_PX = 60.0
+    PET_KINITO_THROW_SPEED_X = (900.0, 2200.0)
+    PET_KINITO_THROW_SPEED_Y = (-1400.0, -500.0)
     PET_SUMMON_LINE_CHANCE = 0.5
     PET_MAX_HARD = 3
     PET_ORBIT_RADIUS_X = 130.0
@@ -1488,6 +1500,98 @@ class PetsMixin:
             return
         self.speak(dlg.pick_line(dlg.PET_SEND_AWAY_LINES), skip_ai=True)
         self.dismiss_pet(random.choice(pets))
+
+    def _pet_throw_candidate(self, now: float) -> MiniPet | None:
+        """Pick a pet that has lingered near Kinito long enough to toss."""
+        anchor = self._pet_anchor_point()
+        candidates = [
+            p
+            for p in getattr(self, "_pets", [])
+            if not p.destroyed
+            and not p.dragging
+            and not p._throwing
+            and p.state not in (PET_STATE_LEAVE, PET_STATE_HOPOUT)
+            and p.near_since is not None
+            and now - p.near_since >= self.PET_KINITO_THROW_NEAR_SECONDS
+            and math.hypot(p.x - anchor[0], p.y - anchor[1])
+            <= self.PET_KINITO_THROW_REACH_PX
+        ]
+        if not candidates:
+            return None
+        return random.choice(candidates)
+
+    def maybe_trigger_pet_throw(self) -> bool:
+        """Roll for Kinito walking up to a lingering pet and throwing it."""
+        if not getattr(self, "_running", True):
+            return False
+        if not getattr(self, "_startup_complete", True):
+            return False
+        if getattr(self, "paused", False):
+            return False
+        if getattr(self, "_focus_mode", False):
+            return False
+        if getattr(self, "_is_game_active", lambda: False)():
+            return False
+        if getattr(self, "_is_busy_with_speech", lambda: False)():
+            return False
+        locked = getattr(self, "_is_position_locked_by_user", None)
+        if callable(locked) and locked():
+            return False
+        now = time.monotonic()
+        last_at = getattr(self, "_last_pet_throw_at", 0.0)
+        if last_at > 0 and now - last_at < self.PET_KINITO_THROW_COOLDOWN_SECONDS:
+            return False
+        pet = self._pet_throw_candidate(now)
+        if pet is None:
+            return False
+        chance = self.PET_KINITO_THROW_CHANCE * getattr(
+            self, "_activity_chance_mult", lambda _id: 1.0
+        )("pets")
+        weights = getattr(self, "mood_action_weights", None)
+        if callable(weights):
+            chance *= weights().get("pet_throw_mult", 1.0)
+        if random.random() >= chance:
+            return False
+        self._last_pet_throw_at = now
+        self._kinito_throw_pet(pet)
+        return True
+
+    def _kinito_throw_pet(self, pet: MiniPet) -> None:
+        """Surf up to *pet* and launch it like a user drag-throw would."""
+        anchor = self._pet_anchor_point()
+        side = -1.0 if pet.x < anchor[0] else 1.0
+        target_x = pet.x - side * self.PET_KINITO_THROW_STANDOFF_PX
+        target_x, target_y = self._pet_clamp_point(target_x, pet.y)
+        surf = getattr(self, "_run_surf_movement", None)
+        if not callable(surf) or not surf(target_x, target_y):
+            return
+        if (pet.destroyed or pet.dragging or pet._throwing
+                or pet.state in (PET_STATE_LEAVE, PET_STATE_HOPOUT)):
+            return
+        now = time.monotonic()
+        vx = side * random.uniform(*self.PET_KINITO_THROW_SPEED_X)
+        vy = random.uniform(*self.PET_KINITO_THROW_SPEED_Y)
+        run_on_ui = getattr(self, "_run_on_ui", None)
+        if callable(run_on_ui):
+            run_on_ui(lambda: pet._start_throw(vx, vy, now))
+        else:
+            pet._start_throw(vx, vy, now)
+        if random.random() >= self.PET_KINITO_THROW_LINE_CHANCE:
+            return
+        from content.mood_lines import pick_mood_aware_line
+        from content.pet_lines import (
+            PET_KINITO_THROW_LINES,
+            PET_KINITO_THROW_LINES_BY_MOOD,
+        )
+
+        get_mood = getattr(self, "get_mood", None)
+        get_intensity = getattr(self, "get_mood_intensity", None)
+        mood = get_mood() if callable(get_mood) else None
+        intensity = get_intensity() if callable(get_intensity) else 0.0
+        line = pick_mood_aware_line(
+            PET_KINITO_THROW_LINES, PET_KINITO_THROW_LINES_BY_MOOD, mood, intensity
+        )
+        self.speak(line.format(name=pet.name), skip_ai=True)
 
     # -- geometry helpers ---------------------------------------------------
 
