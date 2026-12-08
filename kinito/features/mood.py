@@ -72,6 +72,8 @@ _BASE_ACTION_WEIGHTS = {
     "questions_mult": 1.0,
     "nudge_mult": 1.0,
     "pet_throw_mult": 1.0,
+    "pet_spawn_mult": 1.0,
+    "pet_dismiss_mult": 1.0,
 }
 
 _MOOD_ACTION_MODIFIERS = {
@@ -86,6 +88,8 @@ _MOOD_ACTION_MODIFIERS = {
         "nap": 0.6,
         "nudge_mult": 1.15,
         "pet_throw_mult": 1.0,
+        "pet_spawn_mult": 1.3,
+        "pet_dismiss_mult": 0.7,
     },
     MOOD_BORED: {
         "games": 2.2,
@@ -101,6 +105,7 @@ _MOOD_ACTION_MODIFIERS = {
         "hug_ask": 0.8,
         "nudge_mult": 1.7,
         "pet_throw_mult": 1.8,
+        "pet_spawn_mult": 1.6,
     },
     MOOD_TIRED: {
         "nap": 2.8,
@@ -115,6 +120,8 @@ _MOOD_ACTION_MODIFIERS = {
         "poem": 0.8,
         "nudge_mult": 0.7,
         "pet_throw_mult": 0.3,
+        "pet_spawn_mult": 0.5,
+        "pet_dismiss_mult": 0.7,
     },
     MOOD_ANNOYED: {
         "speech_chance_mult": 0.55,
@@ -129,6 +136,8 @@ _MOOD_ACTION_MODIFIERS = {
         "fact": 0.7,
         "nudge_mult": 0.5,
         "pet_throw_mult": 1.6,
+        "pet_spawn_mult": 0.6,
+        "pet_dismiss_mult": 1.5,
     },
     MOOD_SAD: {
         "hug_ask": 2.0,
@@ -142,6 +151,8 @@ _MOOD_ACTION_MODIFIERS = {
         "music": 1.15,
         "nudge_mult": 0.9,
         "pet_throw_mult": 0.4,
+        "pet_spawn_mult": 1.5,
+        "pet_dismiss_mult": 0.4,
     },
     MOOD_ANGRY: {
         "speech_chance_mult": 0.4,
@@ -155,6 +166,8 @@ _MOOD_ACTION_MODIFIERS = {
         "questions_mult": 0.5,
         "nudge_mult": 0.4,
         "pet_throw_mult": 1.9,
+        "pet_spawn_mult": 0.4,
+        "pet_dismiss_mult": 1.8,
     },
 }
 

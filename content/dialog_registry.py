@@ -445,7 +445,6 @@ def actions_options_for(app) -> list[str]:
             dlg.BUTTON_PAINT,
             dlg.BUTTON_STICKY_NOTES,
             dlg.BUTTON_GIVE_HUG,
-            dlg.BUTTON_PET,
             dlg.BUTTON_BACK,
         ],
     )

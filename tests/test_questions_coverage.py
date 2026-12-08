@@ -356,7 +356,6 @@ def test_settings_and_actions_options():
         dlg.BUTTON_PLAY_GAME,
         dlg.BUTTON_PAINT,
         dlg.BUTTON_STICKY_NOTES,
-        dlg.BUTTON_PET,
         dlg.BUTTON_BACK,
     ]
     assert actions_options_for(_menu_app()) == [
@@ -372,7 +371,6 @@ def test_settings_and_actions_options():
         dlg.BUTTON_PAINT,
         dlg.BUTTON_STICKY_NOTES,
         dlg.BUTTON_GIVE_HUG,
-        dlg.BUTTON_PET,
         dlg.BUTTON_BACK,
     ]
     assert actions_options_for(_menu_app(music_player_minimized=True)) == [
@@ -388,7 +386,6 @@ def test_settings_and_actions_options():
         dlg.BUTTON_PAINT,
         dlg.BUTTON_STICKY_NOTES,
         dlg.BUTTON_GIVE_HUG,
-        dlg.BUTTON_PET,
         dlg.BUTTON_BACK,
     ]
 

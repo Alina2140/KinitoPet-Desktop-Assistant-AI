@@ -1417,6 +1417,15 @@ class PetsMixin:
 
     # -- idle-loop triggers ------------------------------------------------
 
+    def _pet_mood_mult(self, key: str) -> float:
+        weights = getattr(self, "mood_action_weights", None)
+        if not callable(weights):
+            return 1.0
+        try:
+            return float(weights().get(key, 1.0))
+        except (TypeError, ValueError, AttributeError):
+            return 1.0
+
     def maybe_trigger_pet(self) -> bool:
         """Roll for Kinito summoning a pet on his own."""
         if not getattr(self, "_running", True):
@@ -1439,6 +1448,7 @@ class PetsMixin:
         chance = self.PET_SPAWN_CHANCE * getattr(
             self, "_activity_chance_mult", lambda _id: 1.0
         )("pets")
+        chance *= self._pet_mood_mult("pet_spawn_mult")
         if random.random() >= chance:
             return False
         self._last_pet_spawn_at = time.monotonic()
@@ -1486,6 +1496,7 @@ class PetsMixin:
         chance = self.PET_DISMISS_CHANCE * getattr(
             self, "_activity_chance_mult", lambda _id: 1.0
         )("pets")
+        chance *= self._pet_mood_mult("pet_dismiss_mult")
         if random.random() >= chance:
             return False
         self._last_pet_dismiss_at = time.monotonic()
@@ -1547,9 +1558,7 @@ class PetsMixin:
         chance = self.PET_KINITO_THROW_CHANCE * getattr(
             self, "_activity_chance_mult", lambda _id: 1.0
         )("pets")
-        weights = getattr(self, "mood_action_weights", None)
-        if callable(weights):
-            chance *= weights().get("pet_throw_mult", 1.0)
+        chance *= self._pet_mood_mult("pet_throw_mult")
         if random.random() >= chance:
             return False
         self._last_pet_throw_at = now

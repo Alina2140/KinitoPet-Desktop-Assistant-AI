@@ -423,7 +423,6 @@ MENU_VISIBILITY_SECTIONS: tuple[tuple[str, tuple[MenuEntry, ...]], ...] = (
                 frozenset({dlg.BUTTON_STICKY_NOTES}),
             ),
             ("actions.hug", "Hug", frozenset({dlg.BUTTON_GIVE_HUG})),
-            ("actions.pet", "Pet", frozenset({dlg.BUTTON_PET})),
             ("actions.back", "Back", frozenset({dlg.BUTTON_BACK})),
         ),
     ),

@@ -1789,3 +1789,41 @@ def test_pick_pet_reaction_line_mood_aware():
         line = pick_pet_reaction_line("Jade", mood="angry", intensity=1.0)
     pool = PET_REACTION_LINES_BY_MOOD["angry"]
     assert line in [entry.format(name="Jade") for entry in pool]
+
+
+def test_maybe_trigger_pet_blocked_when_spawn_mood_mult_zero(pets):
+    pets.mood_action_weights = MagicMock(return_value={"pet_spawn_mult": 0.0})
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        assert pets.maybe_trigger_pet() is False
+
+
+def test_maybe_trigger_pet_boosted_by_spawn_mood_mult(pets):
+    pets.mood_action_weights = MagicMock(return_value={"pet_spawn_mult": 50.0})
+    roll = pets.PET_SPAWN_CHANCE * 10
+    with patch("kinito.features.pets.random.random", return_value=roll):
+        assert pets.maybe_trigger_pet() is True
+
+
+def test_maybe_dismiss_pet_blocked_when_dismiss_mood_mult_zero(pets):
+    pets._pets.append(_fake_pet(pets))
+    pets.mood_action_weights = MagicMock(return_value={"pet_dismiss_mult": 0.0})
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        assert pets.maybe_dismiss_pet() is False
+
+
+def test_maybe_dismiss_pet_boosted_by_dismiss_mood_mult(pets):
+    pets._pets.append(_fake_pet(pets))
+    pets.mood_action_weights = MagicMock(return_value={"pet_dismiss_mult": 50.0})
+    roll = pets.PET_DISMISS_CHANCE * 10
+    with patch("kinito.features.pets.random.random", return_value=roll):
+        assert pets.maybe_dismiss_pet() is True
+
+
+def test_pet_mood_mult_fallbacks(pets):
+    assert pets._pet_mood_mult("pet_spawn_mult") == 1.0
+    pets.mood_action_weights = MagicMock(return_value=None)
+    assert pets._pet_mood_mult("pet_spawn_mult") == 1.0
+    pets.mood_action_weights = MagicMock(return_value={"pet_spawn_mult": "bogus"})
+    assert pets._pet_mood_mult("pet_spawn_mult") == 1.0
+    pets.mood_action_weights = MagicMock(return_value={"pet_spawn_mult": 1.6})
+    assert pets._pet_mood_mult("pet_spawn_mult") == 1.6
