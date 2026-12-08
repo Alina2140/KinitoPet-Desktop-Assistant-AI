@@ -1639,3 +1639,153 @@ def test_pet_does_not_blink_while_sleeping(pets):
     pet._blink_step(now)
     assert pet.blink_until == 0.0
     pet.label.config.assert_not_called()
+
+
+def test_pet_tick_tracks_near_since(pets):
+    pet = _fake_pet(pets)
+    pet.near_since = None
+    pets._pets.append(pet)
+    pets._pet_work_rect = MagicMock(return_value=(0, 0, 1920, 1080))
+    pets._pet_clamp_point = lambda x, y: (x, y)
+    # Pet far from anchor (stub at 500,400) -> near_since stays None
+    pet.x, pet.y = 1500.0, 400.0
+    pet.idle_until = time.monotonic() + 999
+    pet.tick(time.monotonic())
+    assert pet.near_since is None
+    # Move near -> near_since gets set
+    pet.x, pet.y = 520.0, 420.0
+    now = time.monotonic()
+    pet.tick(now)
+    assert pet.near_since == pytest.approx(now)
+
+
+def _throw_ready_pet(pets, *, near_seconds=99.0):
+    pet = _fake_pet(pets)
+    pet.x, pet.y = 540.0, 420.0
+    pet.near_since = time.monotonic() - near_seconds
+    pets._pets.append(pet)
+    return pet
+
+
+def test_maybe_trigger_pet_throw_without_pets(pets):
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        assert pets.maybe_trigger_pet_throw() is False
+
+
+def test_maybe_trigger_pet_throw_blocked_when_too_fresh(pets):
+    _throw_ready_pet(pets, near_seconds=1.0)
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        assert pets.maybe_trigger_pet_throw() is False
+
+
+def test_maybe_trigger_pet_throw_blocked_when_too_far(pets):
+    pet = _throw_ready_pet(pets)
+    pet.x, pet.y = 1500.0, 400.0
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        assert pets.maybe_trigger_pet_throw() is False
+
+
+def test_maybe_trigger_pet_throw_blocked_when_dragging(pets):
+    pet = _throw_ready_pet(pets)
+    pet.dragging = True
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        assert pets.maybe_trigger_pet_throw() is False
+
+
+def test_maybe_trigger_pet_throw_blocked_when_leaving(pets):
+    pet = _throw_ready_pet(pets)
+    pet.state = PET_STATE_LEAVE
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        assert pets.maybe_trigger_pet_throw() is False
+
+
+def test_maybe_trigger_pet_throw_blocked_during_cooldown(pets):
+    _throw_ready_pet(pets)
+    pets._last_pet_throw_at = time.monotonic()
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        assert pets.maybe_trigger_pet_throw() is False
+
+
+def test_maybe_trigger_pet_throw_blocked_while_speaking(pets):
+    _throw_ready_pet(pets)
+    pets._is_busy_with_speech.return_value = True
+    with patch("kinito.features.pets.random.random", return_value=0.0):
+        assert pets.maybe_trigger_pet_throw() is False
+
+
+def test_maybe_trigger_pet_throw_hit_walks_and_throws(pets):
+    pet = _throw_ready_pet(pets)
+    pets._pet_clamp_point = lambda x, y: (x, y)
+    pets._run_surf_movement = MagicMock(return_value=True)
+    pets._run_on_ui = lambda cb: cb()
+    pets._kinito_throw_pet = MagicMock(wraps=pets._kinito_throw_pet)
+    with (
+        patch("kinito.features.pets.random.random", return_value=0.0),
+        patch.object(pet, "_start_throw") as start_throw,
+    ):
+        assert pets.maybe_trigger_pet_throw() is True
+    pets._kinito_throw_pet.assert_called_once_with(pet)
+    pets._run_surf_movement.assert_called_once()
+    start_throw.assert_called_once()
+    vx, vy, _now = start_throw.call_args[0]
+    assert abs(vx) >= 900.0
+    assert vy < 0
+    assert pets._last_pet_throw_at > 0
+
+
+def test_kinito_throw_pet_aborts_when_pet_left_during_approach(pets):
+    pet = _throw_ready_pet(pets)
+    pets._pet_clamp_point = lambda x, y: (x, y)
+
+    def _leave(*_args):
+        pet.state = PET_STATE_LEAVE
+        return True
+
+    pets._run_surf_movement = MagicMock(side_effect=_leave)
+    pets._run_on_ui = lambda cb: cb()
+    with patch.object(pet, "_start_throw") as start_throw:
+        pets._kinito_throw_pet(pet)
+    start_throw.assert_not_called()
+
+
+def test_kinito_throw_pet_aborts_when_surf_fails(pets):
+    pet = _throw_ready_pet(pets)
+    pets._pet_clamp_point = lambda x, y: (x, y)
+    pets._run_surf_movement = MagicMock(return_value=False)
+    pets._run_on_ui = lambda cb: cb()
+    with patch.object(pet, "_start_throw") as start_throw:
+        pets._kinito_throw_pet(pet)
+    start_throw.assert_not_called()
+    pets.speak.assert_not_called()
+
+
+def test_kinito_throw_pet_speaks_mood_line(pets):
+    pet = _throw_ready_pet(pets)
+    pets._pet_clamp_point = lambda x, y: (x, y)
+    pets._run_surf_movement = MagicMock(return_value=True)
+    pets._run_on_ui = lambda cb: cb()
+    pets.get_mood = MagicMock(return_value="angry")
+    pets.get_mood_intensity = MagicMock(return_value=1.0)
+    with (
+        patch("kinito.features.pets.random.random", return_value=0.0),
+        patch.object(pet, "_start_throw"),
+    ):
+        pets._kinito_throw_pet(pet)
+    pets.speak.assert_called_once()
+    line = pets.speak.call_args[0][0]
+    from content.pet_lines import PET_KINITO_THROW_LINES_BY_MOOD
+
+    pool = PET_KINITO_THROW_LINES_BY_MOOD["angry"]
+    assert line in [entry.format(name=pet.name) for entry in pool]
+
+
+def test_pick_pet_reaction_line_mood_aware():
+    from content.pet_lines import (
+        PET_REACTION_LINES_BY_MOOD,
+        pick_pet_reaction_line,
+    )
+
+    with patch("content.dialogue.random.random", return_value=0.0):
+        line = pick_pet_reaction_line("Jade", mood="angry", intensity=1.0)
+    pool = PET_REACTION_LINES_BY_MOOD["angry"]
+    assert line in [entry.format(name="Jade") for entry in pool]
